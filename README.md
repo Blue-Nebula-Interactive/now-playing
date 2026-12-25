@@ -1,0 +1,141 @@
+# Now Playing
+
+A full-screen "now playing" page for a TV or a wall tablet, fed by Home Assistant and Music Assistant. It shows the current song as a turning record with the album cover as its label, a live VU meter, a waveform progress bar and a status strip. Decorative **frames** and weather **atmospheres** can be layered over it and swapped from a Home Assistant dashboard.
+
+It was built for a living room TV that is blocked from the internet, so the page loads nothing from outside: every image, font and feed comes from this one small server.
+
+![The page on a TV](docs/plain.jpg)
+
+| Christmas lights frame | Shipwreck frame |
+|---|---|
+| ![Lights](docs/lights.jpg) | ![Shipwreck](docs/shipwreck.jpg) |
+
+| Birds frame | Frost frame with snow | Portrait, for a tablet |
+|---|---|---|
+| ![Birds](docs/birds.jpg) | ![Frost and snow](docs/frost-snow.jpg) | ![Portrait](docs/portrait.jpg) |
+
+Write-up: [Interactive Spaces: the room that plays along](https://www.bluenebulainteractive.com/blog/now-playing-tv).
+
+## What it does
+
+- **Record and cover.** The cover is the record's centre label and turns while music plays. The backdrop is the same cover, blurred, and the accent colour is picked from it.
+- **VU meter.** A needle that follows the audio, 20 updates a second.
+- **Waveform progress bar.** 120 slices that fill in with the song's loudness as it plays.
+- **Status strip.** Time, date, weather and, optionally, the next game from a sports calendar.
+- **Frames.** A decorative border over the page: `lights`, `tiki` (a shipwreck), `frost`, `birds`.
+- **Atmospheres.** Weather between the page and the frame: `snow`, `rain`.
+- **Idle screen.** Slow drifting colour when nothing is playing.
+- **Portrait layout.** Turns itself into a stacked layout when the screen is taller than it is wide.
+
+## How it works
+
+Two files do the work.
+
+- `server.py` is a small Python web server (standard library plus `websockets`). It reads the playing song from Home Assistant's API, relays the cover so the screen never sees a Home Assistant URL or token, and reads Music Assistant's visualizer audio feed to produce one loudness number for the VU meter.
+- `index.html` is the whole page: HTML, CSS and JavaScript inline, with no framework and no build step. It asks `/api/now` what is playing every two seconds and listens to `/api/level` (server-sent events) for the needle.
+
+| Route | What it returns |
+|---|---|
+| `/` | the page |
+| `/api/now` | song, position, waveform, frame, atmosphere and the status strip, as JSON |
+| `/api/level` | the VU level, 0 to 1, as server-sent events |
+| `/art` | the current cover, relayed from Home Assistant |
+| `/static/<file>` | images, fonts and icons |
+
+The page is written for an old smart TV browser: no flex `gap`, no `inset`, no `aspect-ratio`, and `-webkit-` prefixes throughout. Moving layers animate `transform` or `opacity` only.
+
+## Setup
+
+You need Home Assistant with the Music Assistant integration, and Docker on a machine the screen can reach.
+
+```sh
+cp .env.example .env    # then fill it in
+docker compose up -d --build
+```
+
+Open `http://<that machine>:8790/` on the screen. Edits to `index.html` are live: the page reloads itself within two seconds.
+
+`.env` holds your Home Assistant token, so it is ignored by git. Every setting is described in `.env.example`.
+
+**VU meter and waveform** need Music Assistant's MilkDrop visualizer plugin enabled, plus `MA_URL` and `MA_TOKEN`. Without them the page works and the needle rests.
+
+### The pickers in Home Assistant
+
+The server reads two dropdown helpers. Create them under Settings > Devices & services > Helpers, or in YAML:
+
+```yaml
+input_select:
+  now_playing_frame:
+    name: Now Playing frame
+    options: [none, lights, tiki, frost, birds]
+  now_playing_atmosphere:
+    name: Now Playing atmosphere
+    options: [none, snow, rain]
+```
+
+Put them on a dashboard as tile cards with the `select-options` feature. Because they are ordinary helpers, automations can set them too.
+
+### Opening it on an LG webOS TV
+
+```yaml
+script:
+  tv_now_playing_on:
+    sequence:
+      - action: webostv.command
+        target:
+          entity_id: media_player.your_tv
+        data:
+          command: system.launcher/open
+          payload:
+            target: http://<this machine>:8790/
+```
+
+Press OK on the remote once for true full screen. Browsers only allow that from a key press.
+
+## Adding a frame
+
+A frame is self-contained, so adding one does not touch the others.
+
+1. Put its images in `static/`. If a script draws them, keep the script here as `make_<name>.py`.
+2. Add its elements near the end of `<body>` in `index.html`, hidden by default.
+3. Add one CSS block keyed on `body.frame-<name>`: show the elements, and pull `#stage` and `#footer` in if the frame covers the edges.
+4. Check the portrait block at the end of the stylesheet. A 16:9 picture needs its own portrait image or a rule to hide it there.
+5. Add the name to the `now_playing_frame` helper's options.
+
+Names must be letters and digits only: the name becomes a CSS class.
+
+## Adding an atmosphere
+
+The same steps, with a block keyed on `body.atmo-<name>` and the `now_playing_atmosphere` helper. Atmospheres sit over the page and under the frame.
+
+Keep each atmosphere to **one** moving full-screen layer. On the TV this was built for, every extra full-screen layer costs 3 to 5 frames a second. The page reports its own frame rate to the server on each poll, so you can measure on the real screen:
+
+```sh
+docker logs -t --since 60s nowplaying
+```
+
+## Regenerating the images
+
+The scripts need Pillow.
+
+| Script | Draws |
+|---|---|
+| `make_lights.py` | the Christmas lights (`make_lights.py portrait` for the portrait set) |
+| `make_tiki.py` | the shipwreck, from the photos in `src/` |
+| `make_atmosphere.py` | snow, rain and the frost frame |
+| `make_birds.py` | the parrots, from the photos in `src/` |
+
+## Known limits
+
+- The needle and waveform are flat for about the first 25 seconds of each song. Music Assistant sends no audio frames for that long after a track change.
+- The waveform is built as the song plays, so the part before you opened the page stays as stubs.
+- The clock uses a fixed UTC offset with no daylight-saving rules.
+- The `lights` frame only shows from December to January 6.
+
+## Credits
+
+- **Geist Mono** by Vercel, SIL Open Font License.
+- **Weather icons** from Material Design Icons, Apache License 2.0.
+- **Plank texture** (`src/planks.jpg`) from Poly Haven, CC0.
+- **Anchor, lantern and parrot photos** from pngimg.com, which licenses them for personal, non-commercial use.
+- **NHL team logos** are trademarks of the NHL and its teams. They are here for a personal scoreboard and are not covered by any licence in this repository.

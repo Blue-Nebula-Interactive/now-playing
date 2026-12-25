@@ -1,0 +1,9 @@
+# tokens and this home's settings
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.DS_Store
+lights-preview.png
+lights-zoom.png

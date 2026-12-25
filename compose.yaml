@@ -1,0 +1,17 @@
+# Now-playing page. Copy .env.example to .env, fill it in, then:
+#   docker compose up -d --build
+services:
+  nowplaying:
+    build: .
+    image: nowplaying
+    container_name: nowplaying
+    restart: unless-stopped
+    working_dir: /app
+    command: python server.py
+    volumes:
+      - ./:/app:ro   # edits to index.html are live; the page reloads itself
+    env_file: .env
+    environment:
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8790:8790"

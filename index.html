@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Now Playing</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Written for the LG TV's old browser engine: no gap on flex, no inset, no aspect-ratio. */
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; cursor: none; }
+
+  /* The cover again, blown up and blurred, as the backdrop. Two layers so tracks crossfade. */
+  /* The square is wider than the screen's diagonal, so its corners never show as it turns. */
+  #spin { position: absolute; left: 50%; top: 50%; width: 130vw; height: 130vw; margin: -65vw 0 0 -65vw;
+    will-change: transform; -webkit-animation: spin 240s linear infinite; animation: spin 240s linear infinite; }
+  @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    /* the image is a tiny pre-blurred copy (see backdropArt); stretching it is far cheaper for the TV than a live blur filter */
+    background-size: cover; background-position: center;
+    opacity: 0; }
+  .bg.on { opacity: 1; }
+  .shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    background: linear-gradient(to right, rgba(0,0,0,0.15), rgba(0,0,0,0.55)); }
+
+  #stage { position: absolute; left: 0; top: 0; width: 100%; height: 86%;
+    display: flex; align-items: center; opacity: 0; transition: opacity 1s ease; }
+  #stage.on { opacity: 1; }
+  /* A black record with the cover as its centre label. Only the label turns; the grooves are
+     rings, so they look the same at any angle, and the sheen stays put like light on real vinyl. */
+  #disc { flex: none; position: relative; width: 64vh; height: 64vh; margin-left: 8vw; border-radius: 50%;
+    background: #070707; box-shadow: 0 4vh 10vh rgba(0,0,0,0.6), inset 0 0 0 0.25vh rgba(255,255,255,0.06); }
+  #disc div { position: absolute; border-radius: 50%; }
+  #grooves { left: 1.5%; top: 1.5%; width: 97%; height: 97%;
+    /* fine grooves, plus three wider gaps between "tracks" */
+    background:
+      radial-gradient(circle closest-side, rgba(0,0,0,0) 57%, rgba(0,0,0,0.75) 57.4%, rgba(0,0,0,0) 58%,
+        rgba(0,0,0,0) 72%, rgba(0,0,0,0.75) 72.4%, rgba(0,0,0,0) 73%,
+        rgba(0,0,0,0) 86%, rgba(0,0,0,0.75) 86.4%, rgba(0,0,0,0) 87%),
+      repeating-radial-gradient(circle, #0a0a0a 0, #0a0a0a 0.22vh, #1d1d1d 0.3vh, #0a0a0a 0.4vh); }
+  #sheen { left: 0; top: 0; width: 100%; height: 100%;
+    background: conic-gradient(from 25deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,0.22) 22deg, rgba(255,255,255,0) 50deg,
+      rgba(255,255,255,0) 180deg, rgba(255,255,255,0.14) 202deg, rgba(255,255,255,0) 230deg, rgba(255,255,255,0) 360deg); }
+  /* the label: 40% of the record, with a ring of smooth "dead wax" around it */
+  #wax { left: 30%; top: 30%; width: 40%; height: 40%; box-shadow: 0 0 0 1.1vh #080808, 0 0 0 1.2vh rgba(255,255,255,0.07); }
+  #cover { left: 30%; top: 30%; width: 40%; height: 40%; background: #111 center / cover no-repeat;
+    /* no transform here: a base transform makes the browser blend it with the spin's full turn, which cancels out to no motion */
+    -webkit-backface-visibility: hidden; backface-visibility: hidden;
+    will-change: transform; -webkit-animation: spin 20s linear infinite; animation: spin 20s linear infinite; }
+  #disc.paused #cover { -webkit-animation-play-state: paused; animation-play-state: paused; }
+  #hole { left: 50%; top: 50%; width: 1.5vh; height: 1.5vh; margin: -0.75vh 0 0 -0.75vh; background: #000;
+    box-shadow: 0 0 0 0.12vh rgba(255,255,255,0.25); }
+  #text { flex: 1; min-width: 0; margin: 0 7vw 0 5vw; }
+  #label { font-size: 1.5vw; letter-spacing: 0.35em; text-transform: uppercase; opacity: 0.6; }
+  #title { font-size: 4.6vw; font-weight: 700; line-height: 1.08; margin: 1.6vh 0 2.2vh;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  #artist { font-size: 2.7vw; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #album { font-size: 1.9vw; opacity: 0.6; margin-top: 1vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* the progress bar is the song's loudness so far, drawn on a canvas */
+  #bar { display: block; width: 100%; height: 6vh; margin-top: 4vh; }
+  #times { font-size: 1.4vw; opacity: 0.6; margin-top: 1.4vh; overflow: hidden; font-variant-numeric: tabular-nums; }
+  #times span:last-child { float: right; }
+
+  /* Status strip: mono type served from this server, small labels over values, hairline dividers. */
+  @font-face { font-family: Mono; font-weight: 400; src: url(/static/mono-400.woff2) format("woff2"); }
+  @font-face { font-family: Mono; font-weight: 600; src: url(/static/mono-600.woff2) format("woff2"); }
+  #label, #times, #footer { font-family: Mono, "Courier New", monospace; }
+  #footer { position: absolute; left: 8vw; right: 7vw; bottom: 4.5vh; height: 8.5vh; display: flex;
+    border-top: 1px solid rgba(255,255,255,0.28); }
+  .cell { flex: none; padding: 1.6vh 1.7vw 0 0; margin-right: 1.7vw; white-space: nowrap;
+    border-right: 1px solid rgba(255,255,255,0.16); }
+  .cell.wide { flex: 1; }
+  .cell.last { border-right: 0; margin-right: 0; padding: 0.7vh 0 0; }
+  #f-when { font-size: 1vw; font-weight: 400; letter-spacing: 0.08em; opacity: 0.75; }
+  /* VU meter: a dim scale with the hot end and the needle in the cover's accent colour */
+  #dial { position: relative; height: 7.8vh; width: 18.6vh; overflow: hidden; }
+  #vu { display: block; height: 7.8vh; width: 18.6vh; }
+  /* sized and placed to match the SVG's scale: the pivot is below the dial's bottom edge */
+  #needle { position: absolute; left: 9.18vh; top: 1.3vh; width: 0.22vh; height: 14.49vh; border-radius: 0.2vh;
+    background: rgb(var(--accent, 255,255,255)); will-change: transform; -webkit-transform-origin: 50% 100%; transform-origin: 50% 100%;
+    -webkit-transform: rotate(-38deg); transform: rotate(-38deg); transition: transform 0.1s linear; }
+  #vu path, #vu line { fill: none; stroke: rgba(255,255,255,0.4); stroke-width: 1.6; stroke-linecap: round; }
+  #vu .hot { stroke: rgb(var(--accent, 255,255,255)); stroke-width: 4; stroke-linecap: butt; }
+  #vu text { fill: rgba(255,255,255,0.45); font-size: 11px; letter-spacing: 0.2em; text-anchor: middle; }
+  .cell small { display: block; font-size: 0.95vw; letter-spacing: 0.22em; text-transform: uppercase;
+    opacity: 0.5; margin-bottom: 0.9vh; }
+  /* values in the cover's accent colour; labels, logos and icon are untouched */
+  .cell .val { font-size: 1.75vw; font-weight: 600; text-transform: uppercase; height: 4vh; line-height: 4vh;
+    color: rgb(var(--accent, 255,255,255)); }
+  .cell .val span { vertical-align: middle; }
+  .cell .dim { opacity: 0.7; font-weight: 400; }
+  .cell img { height: 4vh; vertical-align: middle; }
+  #f-icon { height: 3.4vh; margin-right: 0.5em; }
+  .cell .team { height: 4.6vh; margin: -0.3vh 0; }
+  .cell .gap { margin: 0 0.7em; }
+
+  /* ---- Frame layers: a decorative border over the page, one at a time. The server names the frame
+     (the option picked in Home Assistant) and the body gets the class frame-<name>. Each frame is one block
+     below: its images, and how far it pulls the stage and footer in to make room. */
+
+  /* frame "lights": a string of coloured Christmas lights (images built by make_lights.py). The unlit
+     string is one image; the lit bulbs are three more whose brightness drifts out of step, so they twinkle. */
+  .lights { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    background-size: 100% 100%; pointer-events: none; }
+  body.frame-lights .lights { display: block; }
+  body.frame-lights #lights0 { background-image: url(/static/lights-base.png); }
+  body.frame-lights #lights1 { background-image: url(/static/lights-1.png); will-change: opacity; -webkit-animation: twinkle 1.9s ease-in-out infinite alternate; animation: twinkle 1.9s ease-in-out infinite alternate; }
+  body.frame-lights #lights2 { background-image: url(/static/lights-2.png); will-change: opacity; -webkit-animation: twinkle 2.7s ease-in-out -1s infinite alternate; animation: twinkle 2.7s ease-in-out -1s infinite alternate; }
+  body.frame-lights #lights3 { background-image: url(/static/lights-3.png); will-change: opacity; -webkit-animation: twinkle 3.8s ease-in-out -2s infinite alternate; animation: twinkle 3.8s ease-in-out -2s infinite alternate; }
+  @-webkit-keyframes twinkle { from { opacity: 0.2; } to { opacity: 1; } }
+  @keyframes twinkle { from { opacity: 0.2; } to { opacity: 1; } }
+  body.frame-lights #stage { top: 4%; height: 79%; }
+  body.frame-lights #footer { bottom: 7.5vh; }
+
+  /* frame "tiki": a shipwreck (broken planks, anchor, storm lantern), one still image built by make_tiki.py,
+     plus a small warm glow over the lantern glass that flickers. */
+  #tiki { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    background: url(/static/tiki.png?4) 0 0 / 100% 100%; pointer-events: none; }
+  #tikiglow { display: none; position: absolute; left: 93.6vw; top: 19.7vh; width: 22vh; height: 22vh; margin: -11vh 0 0 -11vh;
+    border-radius: 50%; pointer-events: none; will-change: opacity;
+    background: radial-gradient(circle, rgba(255,214,140,0.95) 0, rgba(255,150,50,0.55) 14%, rgba(255,120,30,0.16) 42%, rgba(255,120,30,0) 70%);
+    -webkit-animation: flicker 2.3s ease-in-out infinite alternate; animation: flicker 2.3s ease-in-out infinite alternate; }
+  @-webkit-keyframes flicker { 0% { opacity: 0.75; } 22% { opacity: 1; } 40% { opacity: 0.68; } 63% { opacity: 0.95; } 81% { opacity: 0.8; } 100% { opacity: 1; } }
+  @keyframes flicker { 0% { opacity: 0.75; } 22% { opacity: 1; } 40% { opacity: 0.68; } 63% { opacity: 0.95; } 81% { opacity: 0.8; } 100% { opacity: 1; } }
+  body.frame-tiki #tiki, body.frame-tiki #tikiglow { display: block; }
+  body.frame-tiki #stage { top: 5%; height: 78%; }
+  body.frame-tiki #footer { bottom: 9.5vh; }
+
+  /* frame "birds": four parrots that peek in from the screen edges. Each .bird is a small square turned so
+     its base sits on an edge; only the picture inside slides, so the TV moves four small images and
+     no full-screen layer. Images from make_birds.py. */
+  .bird { display: none; position: absolute; width: 21vh; height: 21vh; pointer-events: none; }
+  .bird div { width: 100%; height: 100%; background-size: 100% 100%; will-change: transform;
+    -webkit-animation: peek 14s ease-in-out infinite backwards; animation: peek 14s ease-in-out infinite backwards; }
+  /* out of sight, head only, a look around, all the way in, gone again */
+  @-webkit-keyframes peek { 0% { -webkit-transform: translateY(102%); } 7% { -webkit-transform: translateY(45%); } 16% { -webkit-transform: translateY(45%); } 23% { -webkit-transform: translateY(0); } 72% { -webkit-transform: translateY(0); } 80% { -webkit-transform: translateY(102%); } 100% { -webkit-transform: translateY(102%); } }
+  @keyframes peek { 0% { transform: translateY(102%); } 7% { transform: translateY(45%); } 16% { transform: translateY(45%); } 23% { transform: translateY(0); } 72% { transform: translateY(0); } 80% { transform: translateY(102%); } 100% { transform: translateY(102%); } }
+  body.frame-birds .bird { display: block; }
+  #bird1 { left: 0; top: 7vh; -webkit-transform: rotate(90deg); transform: rotate(90deg); }
+  #bird2 { left: 64vw; top: 0; -webkit-transform: rotate(180deg); transform: rotate(180deg); }
+  #bird3 { right: 0; top: 60vh; -webkit-transform: rotate(-90deg); transform: rotate(-90deg); }
+  #bird4 { left: -6vh; bottom: -6vh; -webkit-transform: rotate(45deg); transform: rotate(45deg); }
+  #bird1 div { background-image: url(/static/bird-2.png); }
+  #bird2 div { background-image: url(/static/bird-1.png); -webkit-animation-duration: 17s; animation-duration: 17s; -webkit-animation-delay: 1.5s; animation-delay: 1.5s; }
+  #bird3 div { background-image: url(/static/bird-3.png); -webkit-animation-duration: 19s; animation-duration: 19s; -webkit-animation-delay: 3s; animation-delay: 3s; }
+  #bird4 div { background-image: url(/static/bird-4.png); -webkit-animation-duration: 16s; animation-duration: 16s; -webkit-animation-delay: 4.5s; animation-delay: 4.5s; }
+
+  /* ATMOSPHERE LAYER: weather drawn over the page and under the frame, one at a time, picked in Home
+     Assistant like the frame. The server sends its name and the body gets the class atmo-<name>.
+     The images come from make_atmosphere.py. Only transform is animated, on a handful of layers. */
+  #atmo, #frost { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+  /* ONE moving layer per atmosphere: on the TV each extra full-screen layer costs 3 to 5 frames a second */
+  #atmo div { position: absolute; left: 0; top: -100vh; width: 100%; height: 200vh; background-size: 100vw 100vh; will-change: transform; }
+  @-webkit-keyframes fall { from { -webkit-transform: translateY(0); } to { -webkit-transform: translateY(100vh); } }
+  @keyframes fall { from { transform: translateY(0); } to { transform: translateY(100vh); } }
+  body.atmo-snow #atmo, body.atmo-rain #atmo { display: block; }
+  body.atmo-snow #atmo1 { background-image: url(/static/snow.png); -webkit-animation: fall 20s linear infinite; animation: fall 20s linear infinite; }
+  /* rain: the whole layer is tilted and oversized so the tilt never shows a corner */
+  body.atmo-rain #atmo { left: -20vw; top: -25vh; width: 140vw; height: 150vh; -webkit-transform: rotate(9deg); transform: rotate(9deg); }
+  body.atmo-rain #atmo1 { background-image: url(/static/rain.png); -webkit-animation: fall 0.75s linear infinite; animation: fall 0.75s linear infinite; }
+  /* frost is a FRAME (frame-frost): ice creeping in from the edges of the glass. It lives here because make_atmosphere.py draws it. */
+  body.frame-frost #frost { display: block; background: url(/static/frost.png?2) center / 100% 100% no-repeat; }
+  body.frame-frost #stage { top: 4%; height: 79%; }
+  body.frame-frost #footer { bottom: 7.5vh; }
+
+  #idle { position: absolute; left: 0; right: 0; top: 44%; text-align: center; font-size: 2.2vw;
+    letter-spacing: 0.3em; text-transform: uppercase; color: #555; opacity: 0; transition: opacity 1s ease; }
+  #idle.on { opacity: 1; }
+  /* Idle screensaver: three dim colour clouds drifting behind the text. Plain gradients moved with
+     transform only, so the TV never repaints them; paused while music plays. */
+  #drift { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; opacity: 0; transition: opacity 3s ease; }
+  #drift.on { opacity: 1; }
+  #drift div { position: absolute; width: 110vw; height: 110vw; border-radius: 50%; will-change: transform;
+    -webkit-animation-play-state: paused; animation-play-state: paused; }
+  #drift.on div { -webkit-animation-play-state: running; animation-play-state: running; }
+  #driftA { left: -45vw; top: -55vw; background: radial-gradient(closest-side, rgba(40,90,220,0.34), rgba(40,90,220,0));
+    -webkit-animation: driftA 70s ease-in-out infinite alternate; animation: driftA 70s ease-in-out infinite alternate; }
+  #driftB { left: 30vw; top: -20vw; background: radial-gradient(closest-side, rgba(130,50,190,0.28), rgba(130,50,190,0));
+    -webkit-animation: driftB 95s ease-in-out infinite alternate; animation: driftB 95s ease-in-out infinite alternate; }
+  #driftC { left: -10vw; top: 5vw; background: radial-gradient(closest-side, rgba(20,150,150,0.22), rgba(20,150,150,0));
+    -webkit-animation: driftC 120s ease-in-out infinite alternate; animation: driftC 120s ease-in-out infinite alternate; }
+  @-webkit-keyframes driftA { from { -webkit-transform: translate(0, 0); } to { -webkit-transform: translate(55vw, 30vw); } }
+  @keyframes driftA { from { transform: translate(0, 0); } to { transform: translate(55vw, 30vw); } }
+  @-webkit-keyframes driftB { from { -webkit-transform: translate(0, 0); } to { -webkit-transform: translate(-60vw, -12vw); } }
+  @keyframes driftB { from { transform: translate(0, 0); } to { transform: translate(-60vw, -12vw); } }
+  @-webkit-keyframes driftC { from { -webkit-transform: translate(0, 0); } to { -webkit-transform: translate(35vw, -45vw); } }
+  @keyframes driftC { from { transform: translate(0, 0); } to { transform: translate(35vw, -45vw); } }
+
+  /* ---- PORTRAIT (the iPad kiosk): record on top, text under it, the status strip in two rows.
+     Everything here is inside the media query, so the TV's landscape layout is untouched.
+     !important only where a frame's own inset rule would otherwise win. */
+  @media (orientation: portrait) {
+    #spin { width: 130vh; height: 130vh; margin: -65vh 0 0 -65vh; }
+    .shade { background: linear-gradient(to bottom, rgba(0,0,0,0.15), rgba(0,0,0,0.55)); }
+    #stage { top: 0 !important; height: 78% !important; flex-direction: column; justify-content: center; }
+    #disc { width: 50vw; height: 50vw; max-width: 38vh; max-height: 38vh; margin-left: 0; }  /* leaves room for a two-line title */
+    #text { flex: none; width: 84vw; margin: 3.5vh 0 0; text-align: center; }
+    #label { font-size: 2.4vw; }
+    #title { font-size: 6vw; margin: 1.2vh 0 1.6vh; -webkit-line-clamp: 2; }
+    #artist { font-size: 4vw; }
+    #album { font-size: 2.8vw; margin-top: 0.8vh; }
+    #bar { height: 4.5vh; margin-top: 2.5vh; }
+    #times { font-size: 2.2vw; margin-top: 1vh; text-align: left; }
+    #idle { font-size: 4vw; }
+    #drift div { width: 170vw; height: 170vw; }
+
+    #footer { bottom: 2.5vh !important; height: auto; flex-wrap: wrap; right: 8vw; }
+    .cell { padding: 2vw 2.5vw 0 0; margin: 0 2.5vw 2.2vw 0; }
+    .cell:nth-child(3) { flex: 1; border-right: 0; margin-right: 0; padding-right: 0; }
+    /* the wide basis pushes the game and the meter onto a second row */
+    .cell.wide { flex: 1 1 55%; border-top: 1px solid rgba(255,255,255,0.16); }
+    .cell.last { padding: 0.8vw 0 0; margin-right: 0; border-top: 1px solid rgba(255,255,255,0.16); }
+    .cell small { font-size: 1.6vw; margin-bottom: 1.2vw; }
+    .cell .val { font-size: 2.8vw; height: 5vw; line-height: 5vw; }
+    .cell img { height: 5vw; }
+    #f-icon { height: 4.2vw; }
+    .cell .team { height: 5.8vw; margin: -0.4vw 0; }
+    #f-when { font-size: 1.8vw; }
+    /* the landscape dial, scaled from vh to vw by one factor so the needle still meets the scale */
+    #dial, #vu { height: 10.9vw; width: 26vw; }
+    #needle { left: 12.83vw; top: 1.82vw; width: 0.31vw; height: 20.25vw; border-radius: 0.3vw; }
+
+    /* weather tiles keep their shape (they are 16:9 images) and repeat sideways */
+    #atmo div { background-size: 177.78vh 100vh; }
+    body.atmo-rain #atmo { left: -40vw; width: 180vw; }
+    /* shortcut: tiki and frost are 16:9 pictures that would be squashed here, so portrait hides them; draw portrait versions to show them */
+    #tiki, #tikiglow, #frost { display: none !important; }
+    /* the lights have their own portrait images (make_lights.py portrait) */
+    body.frame-lights #lights0 { background-image: url(/static/lights-p-base.png); }
+    body.frame-lights #lights1 { background-image: url(/static/lights-p-1.png); }
+    body.frame-lights #lights2 { background-image: url(/static/lights-p-2.png); }
+    body.frame-lights #lights3 { background-image: url(/static/lights-p-3.png); }
+    body.frame-lights #stage { top: 4% !important; height: 70.5% !important; }
+    body.frame-lights #disc { width: 42vw; height: 42vw; }
+    body.frame-lights #footer { bottom: 5.5vh !important; }
+    .bird { width: 16vh; height: 16vh; }
+    #bird2 { left: 78vw; }
+    #bird3 { top: 26vh; }
+    #bird4 { left: -8vh; bottom: -8vh; }
+  }
+</style>
+</head>
+<body>
+<div id="spin"><div class="bg" id="bgA"></div><div class="bg" id="bgB"></div></div>
+<div class="shade"></div>
+<div id="drift"><div id="driftA"></div><div id="driftB"></div><div id="driftC"></div></div>
+<div id="stage">
+  <div id="disc"><div id="grooves"></div><div id="sheen"></div><div id="wax"></div><div id="cover"></div><div id="hole"></div></div>
+  <div id="text">
+    <div id="label">Now playing</div>
+    <div id="title"></div>
+    <div id="artist"></div>
+    <div id="album"></div>
+    <canvas id="bar"></canvas>
+    <div id="times"><span id="pos"></span><span id="dur"></span></div>
+  </div>
+</div>
+<div id="idle">Nothing playing</div>
+<div id="footer">
+  <div class="cell"><small>Local time</small><div class="val"><span id="f-clock"></span></div></div>
+  <div class="cell"><small>Date</small><div class="val"><span id="f-date"></span></div></div>
+  <div class="cell"><small id="f-place"></small><div class="val"><img id="f-icon" alt=""><span id="f-temp"></span><span class="dim gap" id="f-cond"></span></div></div>
+  <div class="cell wide" id="f-game"><small>Next game</small><div class="val"><span id="f-away"></span><span class="dim gap">@</span><span id="f-home"></span><span class="gap" id="f-when"></span></div></div>
+  <div class="cell last">
+    <!-- the needle pivots below the bottom edge, like the dial on a tape deck -->
+    <div id="dial"><svg id="vu" viewBox="0 0 200 84">
+      <path d="M7.6 51.8 A150 150 0 0 1 192.4 51.8"/>
+      <path class="hot" d="M141.3 28.8 A147 147 0 0 1 190.5 54.2"/>
+      <g id="ticks"></g>
+      <text x="100" y="72">VU</text>
+    </svg><div id="needle"></div></div>
+  </div>
+</div>
+<div id="atmo"><div id="atmo1"></div></div><div id="frost"></div>
+<div class="bird" id="bird1"><div></div></div><div class="bird" id="bird2"><div></div></div><div class="bird" id="bird3"><div></div></div><div class="bird" id="bird4"><div></div></div>
+<div id="tiki"></div><div id="tikiglow"></div><div class="lights" id="lights0"></div><div class="lights" id="lights1"></div><div class="lights" id="lights2"></div><div class="lights" id="lights3"></div>
+<script>
+  var version = null, art = null, front = 'bgA', accentRGB = '255,255,255';
+  function el(id) { return document.getElementById(id); }
+  // rewriting unchanged text still makes the TV redo layout, so skip it
+  function text(id, value) { value = String(value); if (el(id).textContent !== value) el(id).textContent = value; }
+  function clock(s) {
+    s = Math.max(0, Math.floor(s));
+    var sec = s % 60;
+    return Math.floor(s / 60) + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  // Tint the progress bar with the cover's most colourful pixel.
+  function accent(img) {
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 12;
+      var x = c.getContext('2d'); x.drawImage(img, 0, 0, 12, 12);
+      var d = x.getImageData(0, 0, 12, 12).data, best = null, score = 60;
+      for (var i = 0; i < d.length; i += 4) {
+        var mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        // colourful and not too dark; grey covers keep the white bar
+        if (mx - mn > score && mx > 110) { score = mx - mn; best = [d[i], d[i + 1], d[i + 2]]; }
+      }
+      setAccent(best);
+    } catch (e) { setAccent(null); }
+  }
+
+  // One accent for the progress bar and the status strip's values; white when the cover has none.
+  function setAccent(rgb) {
+    var c = (rgb || [255, 255, 255]).join(',');
+    accentRGB = c;
+    document.documentElement.style.setProperty('--accent', c);
+  }
+
+  // The cover shrunk to the label's on-screen size; falls back to the full image if that fails.
+  function labelArt(img, url) {
+    try {
+      var size = Math.round(el('cover').offsetWidth), c = document.createElement('canvas');
+      c.width = c.height = size;
+      var side = Math.min(img.naturalWidth, img.naturalHeight);
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+      return c.toDataURL('image/jpeg', 0.9);
+    } catch (e) { return url; }
+  }
+
+  // The cover as a 64px blurred, darkened thumbnail: stretched over the screen it reads as a soft wash of colour.
+  function backdropArt(img, url) {
+    try {
+      var c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = c.height = 64;
+      if ('filter' in x) x.filter = 'blur(4px) saturate(1.4)';
+      x.drawImage(img, -8, -8, 80, 80);  // oversized, so the blur has no see-through edge
+      if ('filter' in x) x.filter = 'none';
+      x.fillStyle = 'rgba(0,0,0,0.55)';
+      x.fillRect(0, 0, 64, 64);
+      return c.toDataURL('image/jpeg', 0.9);
+    } catch (e) { return url; }
+  }
+
+  function setArt(url) {
+    if (url === art) return;
+    art = url;
+    if (!url) return;
+    var img = new Image();
+    img.onload = function () {
+      if (art !== url) return;  // a newer track arrived while this one loaded
+      el('cover').style.backgroundImage = 'url(' + labelArt(img, url) + ')';
+      var back = front === 'bgA' ? 'bgB' : 'bgA';
+      el(back).style.backgroundImage = 'url(' + backdropArt(img, url) + ')';
+      el(back).className = 'bg on';
+      el(front).className = 'bg';
+      front = back;
+      accent(img);
+    };
+    img.src = url;
+  }
+
+  // Progress as a waveform: one bar per slice of the song. Played slices show how loud they were
+  // in the accent colour; slices with no audio data, and everything still to come, are short stubs.
+  function drawWave(wave, frac) {
+    var c = el('bar'), w = c.offsetWidth, h = c.offsetHeight, n = wave.length || 120;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    var x = c.getContext('2d'), step = w / n, at = Math.floor(frac * n);
+    x.clearRect(0, 0, w, h);
+    for (var i = 0; i < n; i++) {
+      var played = i <= at, bar = Math.max(h * 0.07, played && wave[i] ? wave[i] * h : 0);
+      x.fillStyle = played ? 'rgba(' + accentRGB + ',' + (wave[i] ? 1 : 0.55) + ')' : 'rgba(255,255,255,0.28)';
+      x.fillRect(Math.round(i * step), Math.round((h - bar) / 2), Math.max(1, Math.round(step * 0.6)), Math.round(bar));
+    }
+  }
+
+  function show(d) {
+    var playing = d.state === 'playing' || d.state === 'paused';
+    el('stage').className = playing ? 'on' : '';
+    el('idle').className = el('drift').className = playing ? '' : 'on';
+    if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); return; }
+    text('label', d.state === 'paused' ? 'Paused' : 'Now playing');
+    el('disc').className = d.state === 'paused' ? 'paused' : '';  // the record stops when the music does
+    text('title', d.title || '');
+    text('artist', d.artist || '');
+    text('album', d.album || '');
+    setArt(d.art || null);
+    var known = d.duration && d.position !== null && d.position !== undefined;
+    el('bar').style.visibility = el('times').style.visibility = known ? 'visible' : 'hidden';
+    if (known) {
+      var p = Math.min(d.position, d.duration);
+      drawWave(d.wave || [], p / d.duration);
+      text('pos', clock(p));
+      text('dur', clock(d.duration));
+    }
+  }
+
+  // The TV browser keeps a strip for its hidden toolbar; real fullscreen removes it, but a
+  // browser only allows that from a key press or click. OK on the remote (or any click) does it.
+  function goFull() {
+    var d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (f && !isFull()) { try { f.call(d); } catch (e) {} }
+  }
+  function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  document.addEventListener('keydown', goFull);
+  document.addEventListener('click', goFull);
+
+  // A team code becomes its logo; anything longer (a team missing from the list) stays as text.
+  function team(id, code) {
+    if (el(id).getAttribute('data-team') === code) return;
+    el(id).setAttribute('data-team', code);
+    if (code.length <= 3) el(id).innerHTML = '<img class="team" alt="' + code + '" src="/static/team-' + code + '.svg">';
+    else el(id).textContent = code;
+  }
+
+  function poll() {
+    // fs tells the server whether fullscreen took, since nobody can see the TV from there
+    // fps (to the nearest 5) lets the server log how smoothly this screen is really drawing
+    var t = Date.now(), fps = Math.round(frames * 1000 / (t - framesAt) / 5) * 5; frames = 0; framesAt = t;
+    fetch('/api/now?fs=' + (isFull() ? 1 : 0) + '&fps=' + fps + '&look=' + encodeURIComponent(document.body.className)).then(function (r) { return r.json(); }).then(function (d) {
+      if (version !== null && d.v !== version) { location.reload(); return; }
+      version = d.v;
+      var frame = (d.frame ? 'frame-' + d.frame : '') + (d.atmosphere ? ' atmo-' + d.atmosphere : '');
+      if (document.body.className !== frame) document.body.className = frame;
+      show(d);
+      // the clock comes from the server: the TV has no internet to set its own
+      var f = d.footer || {}, w = f.weather, g = f.game;
+      text('f-place', f.place || '');
+      text('f-clock', f.time || '');
+      text('f-date', f.date || '');
+      el('f-icon').style.visibility = w ? 'visible' : 'hidden';
+      if (w) {
+        var icon = '/static/wx-' + w.icon + '.svg';
+        if (el('f-icon').getAttribute('src') !== icon) el('f-icon').src = icon;
+        text('f-temp', w.temp + '\u00b0C');
+        text('f-cond', w.cond);
+      }
+      el('f-game').style.visibility = g ? 'visible' : 'hidden';
+      if (g) { team('f-away', g.away); team('f-home', g.home); text('f-when', g.when); }
+    }).catch(function () {});
+  }
+  poll();
+  var frames = 0, framesAt = Date.now();
+  (function tick() { frames++; requestAnimationFrame(tick); })();
+  setInterval(poll, 2000);
+
+  // VU meter: the server streams a loudness level (0 to 1) 20 times a second; CSS glides the needle between them.
+  (function () {
+    var ticks = '', last = 0, angle = -38;
+    for (var a = -38; a <= 38; a += 9.5) {
+      ticks += '<line x1="100" y1="20" x2="100" y2="' + (a % 19 ? 26 : 30) + '" transform="rotate(' + a + ' 100 170)"/>';
+    }
+    el('ticks').innerHTML = ticks;
+    function point(level) {
+      var to = -38 + 76 * level;
+      if (Math.abs(to - angle) < 0.4) return;  // too small to see
+      angle = to;
+      el('needle').style.webkitTransform = el('needle').style.transform = 'rotate(' + to.toFixed(1) + 'deg)';
+    }
+    if (!window.EventSource) return;
+    new EventSource('/api/level').onmessage = function (e) { last = Date.now(); point(parseFloat(e.data) || 0); };
+    setInterval(function () { if (Date.now() - last > 1500) point(0); }, 1000);  // the stream stalled: let the needle fall
+  })();
+</script>
+</body>
+</html>
