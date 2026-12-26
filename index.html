@@ -67,9 +67,9 @@
   #label, #times, #footer { font-family: Mono, "Courier New", monospace; }
   #footer { position: absolute; left: 8vw; right: 7vw; bottom: 4.5vh; height: 8.5vh; display: flex;
     border-top: 1px solid rgba(255,255,255,0.28); }
-  .cell { flex: none; padding: 1.6vh 1.7vw 0 0; margin-right: 1.7vw; white-space: nowrap;
+  .cell { flex: none; padding: 1.6vh 1.25vw 0 0; margin-right: 1.25vw; white-space: nowrap;
     border-right: 1px solid rgba(255,255,255,0.16); }
-  .cell.wide { flex: 1; }
+  .cell.wide { flex: 1; min-width: 0; overflow: hidden; }  /* a long game line is cut short; it never pushes the meter off the strip */
   .cell.last { border-right: 0; margin-right: 0; padding: 0.7vh 0 0; }
   #f-when { font-size: 1vw; font-weight: 400; letter-spacing: 0.08em; opacity: 0.75; }
   /* VU meter: a dim scale with the hot end and the needle in the cover's accent colour */
@@ -91,6 +91,11 @@
   .cell .dim { opacity: 0.7; font-weight: 400; }
   .cell img { height: 4vh; vertical-align: middle; }
   #f-icon { height: 3.4vh; margin-right: 0.5em; }
+  /* paint chips: the cover's colours (palette() below), one small bar each; the cell hides when there are none */
+  #f-pal { display: none; }
+  #f-pal.on { display: block; }
+  #chips i { display: inline-block; width: 0.5vw; height: 3.2vh; margin-right: 0.14vw; vertical-align: middle; }
+  #chips i:last-child { margin-right: 0; }
   .cell .team { height: 4.6vh; margin: -0.3vh 0; }
   .cell .gap { margin: 0 0.7em; }
 
@@ -225,6 +230,10 @@
     #f-icon { height: 4.2vw; }
     .cell .team { height: 5.8vw; margin: -0.4vw 0; }
     #f-when { font-size: 1.8vw; }
+    /* the chips join the first row, after the weather, where there is room */
+    #f-pal { order: 1; border-right: 0; margin-right: 0; padding-right: 0; border-left: 1px solid rgba(255,255,255,0.16); padding-left: 2.5vw; margin-left: 2.5vw; }
+    .cell.wide, .cell.last { order: 2; }
+    #chips i { width: 1.1vw; height: 4vw; margin-right: 0.25vw; }
     /* the landscape dial, scaled from vh to vw by one factor so the needle still meets the scale */
     #dial, #vu { height: 10.9vw; width: 26vw; }
     #needle { left: 12.83vw; top: 1.82vw; width: 0.31vw; height: 20.25vw; border-radius: 0.3vw; }
@@ -272,6 +281,7 @@
   <div class="cell"><small>Date</small><div class="val"><span id="f-date"></span></div></div>
   <div class="cell"><small id="f-place"></small><div class="val"><img id="f-icon" alt=""><span id="f-temp"></span><span class="dim gap" id="f-cond"></span></div></div>
   <div class="cell wide" id="f-game"><small>Next game</small><div class="val"><span id="f-away"></span><span class="dim gap">@</span><span id="f-home"></span><span class="gap" id="f-when"></span></div></div>
+  <div class="cell" id="f-pal"><small>Palette</small><div class="val" id="chips"></div></div>
   <div class="cell last">
     <!-- the needle pivots below the bottom edge, like the dial on a tape deck -->
     <div id="dial"><svg id="vu" viewBox="0 0 200 84">
@@ -337,7 +347,12 @@
   }
 
   // The "swatches" frame: those colours as blocks running clockwise round the screen edge.
+  // The same colours also fill the status strip's Palette cell as paint chips.
   function swatches(cols) {
+    var chips = '';
+    for (var k = 0; k < cols.length; k++) chips += '<i style="background:rgb(' + cols[k].join(',') + ')"></i>';
+    el('chips').innerHTML = chips;
+    el('f-pal').className = cols.length ? 'cell on' : 'cell';
     var runs = [['swT', 16, 'to right'], ['swR', 7, 'to bottom'], ['swB', 16, 'to left'], ['swL', 7, 'to top']], n = 0;
     for (var r = 0; r < runs.length; r++) {
       var stops = [], count = runs[r][1];
