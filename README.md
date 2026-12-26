@@ -22,7 +22,7 @@ Write-up: [Interactive Spaces: the room that plays along](https://www.bluenebula
 - **VU meter.** A needle that follows the audio, 20 updates a second.
 - **Waveform progress bar.** 120 slices that fill in with the song's loudness as it plays.
 - **Status strip.** Time, date, weather and, optionally, the next game from a sports calendar.
-- **Frames.** A decorative border over the page: `lights`, `tiki` (a shipwreck), `frost`, `birds`.
+- **Frames.** A decorative border over the page: `lights`, `tiki` (a shipwreck), `frost`, `birds`, `swatches` (colour blocks taken from the current cover).
 - **Atmospheres.** Weather between the page and the frame: `snow`, `rain`.
 - **Idle screen.** Slow drifting colour when nothing is playing.
 - **Portrait layout.** Turns itself into a stacked layout when the screen is taller than it is wide.

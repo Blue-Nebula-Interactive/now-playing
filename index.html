@@ -163,6 +163,15 @@
   body.frame-frost #stage { top: 4%; height: 79%; }
   body.frame-frost #footer { bottom: 7.5vh; }
 
+  /* frame "swatches": a border of colour blocks taken from the current cover (palette() below), so it
+     changes with every album. Four thin strips, not a full-screen layer, and nothing animates. */
+  .sw { display: none; position: absolute; pointer-events: none; }
+  body.frame-swatches .sw { display: block; }
+  #swT, #swB { left: 0; width: 100%; height: 2.4vh; }
+  #swL, #swR { top: 2.4vh; bottom: 2.4vh; width: 2.4vh; }
+  #swT { top: 0; } #swB { bottom: 0; } #swL { left: 0; } #swR { right: 0; }
+  body.frame-swatches #stage { top: 2%; height: 83%; }
+  body.frame-swatches #footer { bottom: 6vh; }
   #idle { position: absolute; left: 0; right: 0; top: 44%; text-align: center; font-size: 2.2vw;
     letter-spacing: 0.3em; text-transform: uppercase; color: #555; opacity: 0; transition: opacity 1s ease; }
   #idle.on { opacity: 1; }
@@ -233,6 +242,8 @@
     body.frame-lights #stage { top: 4% !important; height: 70.5% !important; }
     body.frame-lights #disc { width: 42vw; height: 42vw; }
     body.frame-lights #footer { bottom: 5.5vh !important; }
+    body.frame-swatches #stage { top: 2% !important; height: 75% !important; }
+    body.frame-swatches #footer { bottom: 4.5vh !important; }
     .bird { width: 16vh; height: 16vh; }
     #bird2 { left: 78vw; }
     #bird3 { top: 26vh; }
@@ -273,6 +284,7 @@
 </div>
 <div id="atmo"><div id="atmo1"></div></div><div id="frost"></div>
 <div class="bird" id="bird1"><div></div></div><div class="bird" id="bird2"><div></div></div><div class="bird" id="bird3"><div></div></div><div class="bird" id="bird4"><div></div></div>
+<div class="sw" id="swT"></div><div class="sw" id="swR"></div><div class="sw" id="swB"></div><div class="sw" id="swL"></div>
 <div id="tiki"></div><div id="tikiglow"></div><div class="lights" id="lights0"></div><div class="lights" id="lights1"></div><div class="lights" id="lights2"></div><div class="lights" id="lights3"></div>
 <script>
   var version = null, art = null, front = 'bgA', accentRGB = '255,255,255';
@@ -298,6 +310,43 @@
       }
       setAccent(best);
     } catch (e) { setAccent(null); }
+  }
+
+  // The cover's main colours, most common first: pixels sorted into coarse buckets, near-duplicates dropped.
+  function palette(img) {
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 24;
+      var x = c.getContext('2d'); x.drawImage(img, 0, 0, 24, 24);
+      var d = x.getImageData(0, 0, 24, 24).data, bins = {}, list = [], out = [], i, j, k, b, rgb, near;
+      for (i = 0; i < d.length; i += 4) {
+        k = (d[i] >> 5) + ',' + (d[i + 1] >> 5) + ',' + (d[i + 2] >> 5);
+        b = bins[k] || (bins[k] = [0, 0, 0, 0]);
+        b[0] += d[i]; b[1] += d[i + 1]; b[2] += d[i + 2]; b[3]++;
+      }
+      for (k in bins) list.push(bins[k]);
+      list.sort(function (p, q) { return q[3] - p[3]; });
+      for (i = 0; i < list.length && out.length < 8; i++) {
+        b = list[i]; rgb = [Math.round(b[0] / b[3]), Math.round(b[1] / b[3]), Math.round(b[2] / b[3])]; near = false;
+        for (j = 0; j < out.length; j++) {
+          if (Math.abs(out[j][0] - rgb[0]) + Math.abs(out[j][1] - rgb[1]) + Math.abs(out[j][2] - rgb[2]) < 60) near = true;
+        }
+        if (!near) out.push(rgb);
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+
+  // The "swatches" frame: those colours as blocks running clockwise round the screen edge.
+  function swatches(cols) {
+    var runs = [['swT', 16, 'to right'], ['swR', 7, 'to bottom'], ['swB', 16, 'to left'], ['swL', 7, 'to top']], n = 0;
+    for (var r = 0; r < runs.length; r++) {
+      var stops = [], count = runs[r][1];
+      for (var i = 0; i < count && cols.length; i++, n++) {
+        var c = 'rgb(' + cols[n % cols.length].join(',') + ')';
+        stops.push(c + ' ' + (i * 100 / count) + '%', c + ' ' + ((i + 1) * 100 / count) + '%');
+      }
+      el(runs[r][0]).style.backgroundImage = stops.length ? 'linear-gradient(' + runs[r][2] + ',' + stops.join(',') + ')' : 'none';
+    }
   }
 
   // One accent for the progress bar and the status strip's values; white when the cover has none.
@@ -346,6 +395,7 @@
       el(front).className = 'bg';
       front = back;
       accent(img);
+      swatches(palette(img));
     };
     img.src = url;
   }
@@ -368,7 +418,7 @@
     var playing = d.state === 'playing' || d.state === 'paused';
     el('stage').className = playing ? 'on' : '';
     el('idle').className = el('drift').className = playing ? '' : 'on';
-    if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); return; }
+    if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); swatches([]); return; }
     text('label', d.state === 'paused' ? 'Paused' : 'Now playing');
     el('disc').className = d.state === 'paused' ? 'paused' : '';  // the record stops when the music does
     text('title', d.title || '');
