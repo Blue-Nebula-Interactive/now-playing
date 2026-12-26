@@ -94,7 +94,8 @@
   /* paint chips: the cover's colours (palette() below), one small bar each; the cell hides when there are none */
   #f-pal { display: none; }
   #f-pal.on { display: block; }
-  #chips i { display: inline-block; width: 0.5vw; height: 3.2vh; margin-right: 0.14vw; vertical-align: middle; }
+  #chips i { display: inline-block; width: 0.5vw; height: 3.2vh; margin-right: 0.14vw; vertical-align: middle;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28); }  /* so a near-black chip still shows */
   #chips i:last-child { margin-right: 0; }
   .cell .team { height: 4.6vh; margin: -0.3vh 0; }
   .cell .gap { margin: 0 0.7em; }
