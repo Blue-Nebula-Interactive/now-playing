@@ -4,7 +4,7 @@ name: Release
 #
 #   • On every push to main, release-please maintains an open "release PR" that
 #     accumulates commits and shows the next version + changelog.
-#   • Merging that PR bumps version.txt, updates CHANGELOG.md, and creates a
+#   • Merging that PR updates CHANGELOG.md and creates a
 #     git tag + GitHub Release (e.g. v1.1.0).
 #
 # Commit prefixes: feat -> minor, fix/perf -> patch, feat! or a BREAKING CHANGE
@@ -24,4 +24,4 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@v4
         with:
-          release-type: simple # tracks the version in version.txt
+          release-type: simple # no package manifest; the version lives in the tag and CHANGELOG.md
