@@ -26,6 +26,7 @@ Write-up: [Interactive Spaces: the room that plays along](https://www.bluenebula
 - **Atmospheres.** Weather between the page and the frame: `snow`, `rain`.
 - **Idle screen.** Slow drifting colour when nothing is playing.
 - **Portrait layout.** Turns itself into a stacked layout when the screen is taller than it is wide.
+- **Mini view.** `/?mini` is a small see-through version for embedding in a dashboard (an iframe card): the record, title, artist, progress bar and previous / pause / next buttons.
 
 ## How it works
 
@@ -41,6 +42,7 @@ Two files do the work.
 | `/api/level` | the VU level, 0 to 1, as server-sent events |
 | `/art` | the current cover, relayed from Home Assistant |
 | `/static/<file>` | images, fonts and icons |
+| `POST /api/control` | body `prev`, `toggle` or `next`: sent to the player on screen. No login, so keep the port on your own network |
 
 The page is written for an old smart TV browser: no flex `gap`, no `inset`, no `aspect-ratio`, and `-webkit-` prefixes throughout. Moving layers animate `transform` or `opacity` only.
 

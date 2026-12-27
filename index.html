@@ -261,6 +261,31 @@
     #bird3 { top: 26vh; }
     #bird4 { left: -8vh; bottom: -8vh; }
   }
+
+  /* ---- MINI view (/?mini, for embedding in a dashboard): the record, title, artist, the progress bar and
+     transport buttons on a see-through background. Nothing else. The class sits on <html>, because the
+     body's classes belong to the frame and atmosphere. Sizes are in vh: the embed is short and wide. */
+  #keys { display: none; }
+  html.mini { color-scheme: light dark; }  /* lets the embedding page show through instead of a white sheet */
+  html.mini, html.mini body { background: transparent; cursor: auto; }
+  html.mini #spin, html.mini .shade, html.mini #drift, html.mini #footer, html.mini #atmo, html.mini #frost,
+  html.mini .bird, html.mini .sw, html.mini #tiki, html.mini #tikiglow, html.mini .lights,
+  html.mini #label, html.mini #album, html.mini #times { display: none !important; }
+  html.mini #stage { top: 0 !important; height: 100% !important; }
+  html.mini #disc { width: 86vh; height: 86vh; margin-left: 3vh; box-shadow: 0 1.5vh 5vh rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.06); }
+  /* the full page's grooves are fractions of a pixel at this size */
+  html.mini #grooves { background: repeating-radial-gradient(circle, #0a0a0a 0, #0a0a0a 1px, #1d1d1d 1.5px, #0a0a0a 2px); }
+  html.mini #wax { box-shadow: 0 0 0 2px #080808, 0 0 0 3px rgba(255,255,255,0.07); }
+  html.mini #hole { width: 4px; height: 4px; margin: -2px 0 0 -2px; box-shadow: 0 0 0 1px rgba(255,255,255,0.25); }
+  html.mini #text { margin: 0 3vh 0 9vh; text-shadow: 0 1px 6px rgba(0,0,0,0.65); }
+  html.mini #title { font-size: 11vh; margin: 0 0 2vh; -webkit-line-clamp: 2; }
+  html.mini #artist { font-size: 8vh; opacity: 0.8; }
+  html.mini #bar { height: 11vh; margin-top: 5vh; }
+  html.mini #keys { display: flex; justify-content: center; margin-top: 3vh; }
+  #keys button { width: 34vh; height: 24vh; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #keys svg { height: 17vh; fill: #fff; opacity: 0.9; -webkit-filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6)); filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6)); }
+  #keys button:active svg { opacity: 0.45; }
+  html.mini #idle { top: 40%; font-size: 9vh; color: rgba(255,255,255,0.55); text-shadow: 0 1px 6px rgba(0,0,0,0.65); }
 </style>
 </head>
 <body>
@@ -276,6 +301,12 @@
     <div id="album"></div>
     <canvas id="bar"></canvas>
     <div id="times"><span id="pos"></span><span id="dur"></span></div>
+    <!-- transport buttons, shown only in the mini view; icons are Material Design, the set Home Assistant uses -->
+    <div id="keys">
+      <button data-cmd="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></button>
+      <button data-cmd="toggle" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="pp" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></button>
+      <button data-cmd="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></button>
+    </div>
   </div>
 </div>
 <div id="idle">Nothing playing</div>
@@ -301,6 +332,8 @@
 <div id="tiki"></div><div id="tikiglow"></div><div class="lights" id="lights0"></div><div class="lights" id="lights1"></div><div class="lights" id="lights2"></div><div class="lights" id="lights3"></div>
 <script>
   var version = null, art = null, front = 'bgA', accentRGB = '255,255,255', waveCols = [];
+  var mini = /[?&]mini\b/.test(location.search);
+  if (mini) document.documentElement.className = 'mini';
   function el(id) { return document.getElementById(id); }
   // rewriting unchanged text still makes the TV redo layout, so skip it
   function text(id, value) { value = String(value); if (el(id).textContent !== value) el(id).textContent = value; }
@@ -380,7 +413,7 @@
   // The cover shrunk to the label's on-screen size; falls back to the full image if that fails.
   function labelArt(img, url) {
     try {
-      var size = Math.round(el('cover').offsetWidth), c = document.createElement('canvas');
+      var size = Math.round(el('cover').offsetWidth * (window.devicePixelRatio || 1)), c = document.createElement('canvas');
       c.width = c.height = size;
       var side = Math.min(img.naturalWidth, img.naturalHeight);
       c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
@@ -449,6 +482,8 @@
     if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); swatches([]); return; }
     text('label', d.state === 'paused' ? 'Paused' : 'Now playing');
     el('disc').className = d.state === 'paused' ? 'paused' : '';  // the record stops when the music does
+    var pp = d.state === 'paused' ? 'M8,5.14V19.14L19,12.14L8,5.14Z' : 'M14,19H18V5H14M6,19H10V5H6V19Z';
+    if (el('pp').getAttribute('d') !== pp) el('pp').setAttribute('d', pp);
     text('title', d.title || '');
     text('artist', d.artist || '');
     text('album', d.album || '');
@@ -467,7 +502,7 @@
   // browser only allows that from a key press or click. OK on the remote (or any click) does it.
   function goFull() {
     var d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen;
-    if (f && !isFull()) { try { f.call(d); } catch (e) {} }
+    if (f && !mini && !isFull()) { try { f.call(d); } catch (e) {} }
   }
   function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   document.addEventListener('keydown', goFull);
@@ -508,6 +543,13 @@
     }).catch(function () {});
   }
   poll();
+  // Mini view: a button sends its command to the server, which passes it to the player on screen.
+  el('keys').onclick = function (e) {
+    var b = e.target;
+    while (b && b !== this && !(b.getAttribute && b.getAttribute('data-cmd'))) b = b.parentNode;
+    if (!b || b === this) return;
+    fetch('/api/control', { method: 'POST', body: b.getAttribute('data-cmd') }).then(function () { setTimeout(poll, 400); });
+  };
   var frames = 0, framesAt = Date.now();
   (function tick() { frames++; requestAnimationFrame(tick); })();
   setInterval(poll, 2000);

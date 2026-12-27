@@ -32,8 +32,10 @@ INDEX = os.path.join(HERE, "index.html")
 CLIENTS = {}
 
 
-def hass(path, timeout=5):
-    req = urllib.request.Request(HASS_URL + path, headers={"Authorization": "Bearer " + HASS_TOKEN})
+def hass(path, timeout=5, data=None):
+    """GET a Home Assistant path, or POST when data (a dict) is given."""
+    req = urllib.request.Request(HASS_URL + path, headers={"Authorization": "Bearer " + HASS_TOKEN, "Content-Type": "application/json"},
+                                 data=json.dumps(data).encode() if data is not None else None)
     return urllib.request.urlopen(req, timeout=timeout)
 
 
@@ -63,6 +65,7 @@ def now_playing():
                     "position": position,
                     # the picture URL changes with the track, so it doubles as a cache key
                     "_art": a.get("entity_picture"),
+                    "_entity": s["entity_id"],  # which player the mini view's buttons act on
                 }
     return {"state": "idle"}
 
@@ -70,6 +73,7 @@ def now_playing():
 def public(data):
     """What the TV gets: Home Assistant's picture URL carries a token, so send only /art."""
     raw = data.pop("_art", None)
+    data.pop("_entity", None)
     if raw:
         data["art"] = "/art?c=" + str(abs(hash(raw)))
     return data
@@ -286,6 +290,10 @@ def atmosphere():
     return name if name and name.isalnum() and name != "none" else None  # it becomes a CSS class name
 
 
+# The mini view's buttons. Nothing else can be asked of Home Assistant through this server.
+CONTROLS = {"prev": "media_previous_track", "toggle": "media_play_pause", "next": "media_next_track"}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
@@ -357,6 +365,27 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_bytes(f.read(), "text/html; charset=utf-8")
         else:
             self.send_error(404)
+
+    def do_POST(self):
+        """/api/control: body is one word from CONTROLS, sent to the player that is on screen."""
+        if self.path != "/api/control":
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        cmd = self.rfile.read(min(length, 16)).decode("ascii", "replace").strip()
+        entity = now_playing().get("_entity")
+        if cmd not in CONTROLS or not entity:  # unknown word, or nothing playing or paused
+            self.send_error(400)
+            return
+        try:
+            hass("/api/services/media_player/" + CONTROLS[cmd], data={"entity_id": entity}).close()
+        except Exception:
+            self.send_error(502)
+            return
+        self.send_bytes(b"{}", "application/json")
 
     def log_message(self, *args):  # quiet: the page polls every two seconds
         pass
