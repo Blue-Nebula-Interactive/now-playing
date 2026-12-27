@@ -8,6 +8,7 @@ Music Assistant's MilkDrop audio feed. Stdlib plus `websockets`.
 import json
 import math
 import os
+import re
 import struct
 import threading
 import time
@@ -290,6 +291,33 @@ def atmosphere():
     return name if name and name.isalnum() and name != "none" else None  # it becomes a CSS class name
 
 
+ACCENT = {"for": "unset"}
+
+
+def share_accent(query, art):
+    """Publish the mini view's label colour as sensor.now_playing_accent in Home Assistant ("r,g,b", or "none"
+    when nothing plays), so a dashboard can colour its own text to match the cover. Once per cover.
+
+    The colour comes from the page, so it is only accepted as three numbers, and only for the cover on screen.
+    """
+    value = "none"
+    if art:
+        q = urllib.parse.parse_qs(query)
+        value = q.get("accent", [""])[0]
+        if q.get("for", [""])[0] != art or not re.fullmatch(r"\d{1,3},\d{1,3},\d{1,3}", value) \
+                or max(map(int, value.split(","))) > 255:
+            return
+    if ACCENT["for"] == art:
+        return
+    try:
+        # shortcut: not sent again until the cover changes, so a Home Assistant restart loses it for the rest of the song
+        hass("/api/states/sensor.now_playing_accent",
+             data={"state": value, "attributes": {"friendly_name": "Now Playing accent", "icon": "mdi:palette"}}).close()
+        ACCENT["for"] = art
+    except Exception:
+        pass
+
+
 # The mini view's buttons. Nothing else can be asked of Home Assistant through this server.
 CONTROLS = {"prev": "media_previous_track", "toggle": "media_play_pause", "next": "media_next_track"}
 
@@ -316,6 +344,7 @@ class Handler(SimpleHTTPRequestHandler):
                 CLIENTS[seen[0]] = seen[1]
                 print("client", *seen, flush=True)
             data = public(now_playing())
+            share_accent(self.path.partition("?")[2], data.get("art"))
             data["wave"] = waveform(data)
             data["frame"] = frame()
             data["atmosphere"] = atmosphere()

@@ -332,7 +332,7 @@
 <div id="tiki"></div><div id="tikiglow"></div><div class="lights" id="lights0"></div><div class="lights" id="lights1"></div><div class="lights" id="lights2"></div><div class="lights" id="lights3"></div>
 <script>
   var version = null, art = null, front = 'bgA', accentRGB = '255,255,255', waveCols = [];
-  var mini = /[?&]mini\b/.test(location.search);
+  var mini = /[?&]mini\b/.test(location.search), accentFor = '';
   if (mini) document.documentElement.className = 'mini';
   function el(id) { return document.getElementById(id); }
   // rewriting unchanged text still makes the TV redo layout, so skip it
@@ -403,6 +403,18 @@
     }
   }
 
+  // The accent lightened (mixed with white) until it reads on a darkened backdrop: a dashboard that
+  // embeds the mini view uses it for its own labels.
+  function legible(c) {
+    var out = c.split(','), k = 0;
+    function lum(v) { return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]; }
+    while (lum(out) < 185 && k < 1) {
+      k += 0.1;
+      out = c.split(',').map(function (v) { return Math.round(+v + (255 - v) * k); });
+    }
+    return out.join(',');
+  }
+
   // One accent for the progress bar and the status strip's values; white when the cover has none.
   function setAccent(rgb) {
     var c = (rgb || [255, 255, 255]).join(',');
@@ -449,6 +461,7 @@
       el(front).className = 'bg';
       front = back;
       accent(img);
+      accentFor = url;  // which cover the accent belongs to; the server checks it before passing the colour on
       swatches(palette(img));
     };
     img.src = url;
@@ -520,7 +533,8 @@
     // fs tells the server whether fullscreen took, since nobody can see the TV from there
     // fps (to the nearest 5) lets the server log how smoothly this screen is really drawing
     var t = Date.now(), fps = Math.round(frames * 1000 / (t - framesAt) / 5) * 5; frames = 0; framesAt = t;
-    fetch('/api/now?fs=' + (isFull() ? 1 : 0) + '&fps=' + fps + '&look=' + encodeURIComponent(document.body.className)).then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/api/now?fs=' + (isFull() ? 1 : 0) + '&fps=' + fps + '&look=' + encodeURIComponent(document.body.className)
+      + (mini ? '&accent=' + legible(accentRGB) + '&for=' + encodeURIComponent(accentFor) : '')).then(function (r) { return r.json(); }).then(function (d) {
       if (version !== null && d.v !== version) { location.reload(); return; }
       version = d.v;
       var frame = (d.frame ? 'frame-' + d.frame : '') + (d.atmosphere ? ' atmo-' + d.atmosphere : '');
