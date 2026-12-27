@@ -286,6 +286,11 @@
   #keys button { width: 34vh; height: 24vh; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #keys svg { height: 18.5vh; fill: #fff; opacity: 0.9; -webkit-filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6)); filter: drop-shadow(0 1px 4px rgba(0,0,0,0.6)); }
   #keys button:active svg { opacity: 0.45; }
+  /* a pressed button turns into a spinner until the player has done what was asked (a speaker group takes a few seconds to start) */
+  #keys button.busy svg { display: none; }
+  #keys button.busy::after { content: ''; display: inline-block; width: 11vh; height: 11vh; vertical-align: middle; border-radius: 50%;
+    border: 1.4vh solid rgba(255,255,255,0.25); border-top-color: #fff;
+    -webkit-animation: spin 0.8s linear infinite; animation: spin 0.8s linear infinite; }
   html.mini #idle { top: 40%; font-size: 9vh; color: rgba(255,255,255,0.55); text-shadow: 0 1px 6px rgba(0,0,0,0.65); }
 </style>
 </head>
@@ -541,6 +546,7 @@
       var frame = (d.frame ? 'frame-' + d.frame : '') + (d.atmosphere ? ' atmo-' + d.atmosphere : '');
       if (document.body.className !== frame) document.body.className = frame;
       show(d);
+      settle(d);
       // the clock comes from the server: the TV has no internet to set its own
       var f = d.footer || {}, w = f.weather, g = f.game;
       text('f-place', f.place || '');
@@ -559,11 +565,24 @@
   }
   poll();
   // Mini view: a button sends its command to the server, which passes it to the player on screen.
+  // The button spins until the player reports the result (playing with sound, or paused, for the middle
+  // button; a new title for the other two), or for 15 seconds at most. Polling runs faster meanwhile.
+  var busy = null, last = null;
+  function settle(d) {
+    last = d;
+    if (busy && (busy.done(d) || Date.now() > busy.until)) { busy.btn.className = ''; busy = null; }
+  }
   el('keys').onclick = function (e) {
     var b = e.target;
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-cmd'))) b = b.parentNode;
-    if (!b || b === this) return;
-    fetch('/api/control', { method: 'POST', body: b.getAttribute('data-cmd') }).then(function () { setTimeout(poll, 400); });
+    if (!b || b === this || busy) return;
+    var cmd = b.getAttribute('data-cmd'), was = last || {}, want = was.state === 'playing' ? 'paused' : 'playing';
+    busy = { btn: b, until: Date.now() + 15000,
+      // "starting" = the player says playing but the speakers have no sound yet
+      done: cmd === 'toggle' ? function (d) { return d.state === want && !d.starting; } : function (d) { return d.title !== was.title; } };
+    b.className = 'busy';
+    fetch('/api/control', { method: 'POST', body: cmd }).catch(function () {});
+    var fast = setInterval(function () { if (busy) poll(); else clearInterval(fast); }, 700);
   };
   // Mini view: a tap on the record tells the page that embeds this one, which can then open its music screen.
   // Only the word is sent; where to go is the embedding page's business.

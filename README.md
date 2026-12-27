@@ -38,7 +38,7 @@ Two files do the work.
 | Route | What it returns |
 |---|---|
 | `/` | the page |
-| `/api/now` | song, position, waveform, frame, atmosphere and the status strip, as JSON |
+| `/api/now` | song, position, waveform, frame, atmosphere and the status strip, as JSON. `starting` is true for the first seconds of playback, before synced speakers make sound (`START_LEAD_COLD`, `START_LEAD_WARM`) |
 | `/api/level` | the VU level, 0 to 1, as server-sent events |
 | `/art` | the current cover, relayed from Home Assistant |
 | `/static/<file>` | images, fonts and icons |

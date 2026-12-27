@@ -41,6 +41,15 @@ def hass(path, timeout=5, data=None):
 
 
 IDLE_KEEP = 3600  # seconds a stopped track stays on screen as paused before the page goes idle
+# Home Assistant says "playing" before any sound comes out: synced speakers are sent the audio ahead of
+# time. Measured on a Music Assistant AirPlay group: about 5 s from pressing play to sound once the group
+# has let its speakers go (10 s after a pause), about 1 s if it has not. /api/now reports "starting" for
+# that long, so a play button can keep spinning until there is sound.
+# shortcut: fixed delays, not a signal from the speakers; set START_LEAD_COLD and START_LEAD_WARM to 0 to switch it off
+START_LEAD_COLD = float(os.environ.get("START_LEAD_COLD", "4"))
+START_LEAD_WARM = float(os.environ.get("START_LEAD_WARM", "1"))
+GROUP_GRACE = 10
+STOPPED = {"at": None}  # when the player on screen last stopped
 
 
 def now_playing():
@@ -59,10 +68,16 @@ def now_playing():
         for s in states:
             a = s.get("attributes", {})
             if s.get("state") == wanted and a.get("media_title"):
-                if wanted == "idle":
-                    stopped = datetime.fromisoformat(s["last_changed"])
-                    if (datetime.now(timezone.utc) - stopped).total_seconds() > IDLE_KEEP:
-                        continue
+                changed = datetime.fromisoformat(s["last_changed"])
+                age = (datetime.now(timezone.utc) - changed).total_seconds()
+                if wanted == "idle" and age > IDLE_KEEP:
+                    continue
+                starting = False
+                if wanted == "playing":
+                    quick = STOPPED["at"] and (changed - STOPPED["at"]).total_seconds() < GROUP_GRACE
+                    starting = age < (START_LEAD_WARM if quick else START_LEAD_COLD)
+                else:
+                    STOPPED["at"] = changed
                 position = a.get("media_position")
                 # the TV has no internet, so its clock can't be trusted: work out elapsed here
                 if wanted == "playing" and position is not None and a.get("media_position_updated_at"):
@@ -70,6 +85,7 @@ def now_playing():
                     position += (datetime.now(timezone.utc) - since).total_seconds()
                 return {
                     "state": "paused" if wanted == "idle" else wanted,
+                    "starting": starting,
                     "title": a.get("media_title"),
                     "artist": a.get("media_artist"),
                     "album": a.get("media_album_name"),
