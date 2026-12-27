@@ -374,12 +374,42 @@
     } catch (e) { setAccent(null); }
   }
 
-  // The cover's main colours, most common first: pixels sorted into coarse buckets, near-duplicates dropped.
+  // The cover's colours, up to eight. Vivid ones first: real pixels (no smoothing, which turns busy artwork
+  // to mud) are sorted into 12 slices of the colour wheel, each slice weighted by how vivid its pixels are, and
+  // the strongest slices give one colour each. The rest are the commonest colours of a small smoothed copy,
+  // usually the darks and greys. A black-and-white cover has no vivid slice and comes out all grey.
+  function far(rgb, list, least) {
+    for (var j = 0; j < list.length; j++) {
+      if (Math.abs(list[j][0] - rgb[0]) + Math.abs(list[j][1] - rgb[1]) + Math.abs(list[j][2] - rgb[2]) < least) return false;
+    }
+    return true;
+  }
   function palette(img) {
     try {
-      var c = document.createElement('canvas'); c.width = c.height = 24;
-      var x = c.getContext('2d'); x.drawImage(img, 0, 0, 24, 24);
-      var d = x.getImageData(0, 0, 24, 24).data, bins = {}, list = [], out = [], i, j, k, b, rgb, near;
+      var c = document.createElement('canvas'), x = c.getContext('2d'), out = [], wheel = [], bins = {}, list = [], d, i, k, b, rgb;
+      c.width = c.height = 96;
+      x.imageSmoothingEnabled = false;
+      x.drawImage(img, 0, 0, 96, 96);
+      d = x.getImageData(0, 0, 96, 96).data;
+      for (i = 0; i < 12; i++) wheel.push([0, 0, 0, 0]);  // weight, then red, green and blue weighted sums
+      for (i = 0; i < d.length; i += 4) {
+        var r = d[i], g = d[i + 1], bl = d[i + 2], mx = Math.max(r, g, bl), span = mx - Math.min(r, g, bl);
+        if (mx < 60 || span < 40) continue;  // too dark or too grey to be an accent
+        var w = span * span / 65025;  // vivid and bright counts most
+        var hue = mx === r ? ((g - bl) / span + 6) % 6 : mx === g ? (bl - r) / span + 2 : (r - g) / span + 4;  // 0 to 6 round the wheel
+        b = wheel[Math.floor(hue * 2) % 12];
+        b[0] += w; b[1] += w * r; b[2] += w * g; b[3] += w * bl;
+      }
+      wheel.sort(function (p, q) { return q[0] - p[0]; });
+      // a slice with next to nothing in it is not an accent; six accents at most
+      for (i = 0; i < 12 && out.length < 6 && wheel[i][0] > 0 && wheel[i][0] >= wheel[0][0] * 0.06; i++) {
+        rgb = [Math.round(wheel[i][1] / wheel[i][0]), Math.round(wheel[i][2] / wheel[i][0]), Math.round(wheel[i][3] / wheel[i][0])];
+        if (far(rgb, out, 90)) out.push(rgb);
+      }
+      c.width = c.height = 24;
+      x.imageSmoothingEnabled = true;
+      x.drawImage(img, 0, 0, 24, 24);
+      d = x.getImageData(0, 0, 24, 24).data;
       for (i = 0; i < d.length; i += 4) {
         k = (d[i] >> 5) + ',' + (d[i + 1] >> 5) + ',' + (d[i + 2] >> 5);
         b = bins[k] || (bins[k] = [0, 0, 0, 0]);
@@ -388,11 +418,8 @@
       for (k in bins) list.push(bins[k]);
       list.sort(function (p, q) { return q[3] - p[3]; });
       for (i = 0; i < list.length && out.length < 8; i++) {
-        b = list[i]; rgb = [Math.round(b[0] / b[3]), Math.round(b[1] / b[3]), Math.round(b[2] / b[3])]; near = false;
-        for (j = 0; j < out.length; j++) {
-          if (Math.abs(out[j][0] - rgb[0]) + Math.abs(out[j][1] - rgb[1]) + Math.abs(out[j][2] - rgb[2]) < 60) near = true;
-        }
-        if (!near) out.push(rgb);
+        b = list[i]; rgb = [Math.round(b[0] / b[3]), Math.round(b[1] / b[3]), Math.round(b[2] / b[3])];
+        if (far(rgb, out, 60)) out.push(rgb);
       }
       return out;
     } catch (e) { return []; }
