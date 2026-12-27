@@ -48,6 +48,11 @@
     -webkit-backface-visibility: hidden; backface-visibility: hidden;
     will-change: transform; -webkit-animation: spin 20s linear infinite; animation: spin 20s linear infinite; }
   #disc.paused #cover { -webkit-animation-play-state: paused; animation-play-state: paused; }
+  /* the TV box is on: its logo (static/tv.svg) stands where the record was, and nothing turns */
+  #disc #tvlogo { display: none; left: 12%; top: 12%; width: 76%; height: 76%; border-radius: 0; background: url(/static/tv.svg) center / contain no-repeat; opacity: 0.92; }
+  #disc.tv, html.mini #disc.tv { background: none; box-shadow: none; }
+  #disc.tv div { display: none; }
+  #disc.tv #tvlogo { display: block; }
   #hole { left: 50%; top: 50%; width: 1.5vh; height: 1.5vh; margin: -0.75vh 0 0 -0.75vh; background: #000;
     box-shadow: 0 0 0 0.12vh rgba(255,255,255,0.25); }
   #text { flex: 1; min-width: 0; margin: 0 7vw 0 5vw; }
@@ -309,7 +314,7 @@
 <div class="shade"></div>
 <div id="drift"><div id="driftA"></div><div id="driftB"></div><div id="driftC"></div></div>
 <div id="stage">
-  <div id="disc"><div id="grooves"></div><div id="sheen"></div><div id="wax"></div><div id="cover"></div><div id="hole"></div></div>
+  <div id="disc"><div id="grooves"></div><div id="sheen"></div><div id="wax"></div><div id="cover"></div><div id="hole"></div><div id="tvlogo"></div></div>
   <div id="text">
     <div id="label">Now playing</div>
     <div id="title"></div>
@@ -552,8 +557,9 @@
     el('stage').className = playing ? 'on' : '';
     el('idle').className = el('drift').className = playing ? '' : 'on';
     if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); swatches([]); return; }
-    text('label', d.state === 'paused' ? 'Paused' : 'Now playing');
-    el('disc').className = d.state === 'paused' ? 'paused' : '';  // the record stops when the music does
+    var tv = d.source === 'tv';
+    text('label', d.state === 'paused' ? 'Paused' : tv ? 'Now watching' : 'Now playing');
+    el('disc').className = (tv ? 'tv ' : '') + (d.state === 'paused' ? 'paused' : '');  // the record stops when the music does
     var pp = d.state === 'paused' ? 'M8,5.14V19.14L19,12.14L8,5.14Z' : 'M14,19H18V5H14M6,19H10V5H6V19Z';
     if (el('pp').getAttribute('d') !== pp) el('pp').setAttribute('d', pp);
     text('title', d.title || '');

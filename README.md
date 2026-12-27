@@ -27,6 +27,7 @@ Write-up: [Interactive Spaces: the room that plays along](https://www.bluenebula
 - **Remembers each song.** The loudness outline of every song is kept in a small SQLite file (`data/waves.db`), so the next time it plays the whole waveform is there from the first second.
 - **Idle screen.** Slow drifting colour when nothing is playing.
 - **Portrait layout.** Turns itself into a stacked layout when the screen is taller than it is wide.
+- **TV mode.** Set `TV_PLAYER` to a TV box's media player (an Apple TV, say). While it is playing or paused and no music with a cover is playing, the record gives way to a logo, `static/tv.svg`, with the programme's title and the app's name beside it. The file shipped is the Apple TV mark from [Simple Icons](https://simpleicons.org) (CC0); replace it for another box.
 - **Mini view.** `/?mini` is a small see-through version for embedding in a dashboard (an iframe card): the record, title, artist, progress bar and previous / pause / next buttons. While a mini view is open, the server also publishes the cover's accent colour, lightened to stay readable, as `sensor.now_playing_accent` in Home Assistant, for dashboards that want to match. A tap on the record posts `{type: 'nowplaying-open'}` to the embedding page (`window.parent.postMessage`), so that page can open its own music screen.
 
 ## How it works

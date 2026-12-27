@@ -27,6 +27,8 @@ HASS_TOKEN = os.environ["HASS_TOKEN"]
 # Everything about one particular home is a setting; see .env.example.
 # Music Assistant's players in Home Assistant; the first one playing wins.
 PLAYERS = os.environ.get("PLAYERS", "media_player.living_room").split(",")
+# A TV box (an Apple TV, say). While it is on and no music is, the page shows its logo in place of the record. Empty = off.
+TV_PLAYER = os.environ.get("TV_PLAYER", "")
 WEATHER_ENTITY = os.environ.get("WEATHER_ENTITY", "weather.home")
 PLACE = os.environ.get("PLACE", "Weather")           # the label over the weather
 GAME_CALENDAR = os.environ.get("GAME_CALENDAR", "")  # a calendar of "Away Team @ Home Team" events; empty hides the cell
@@ -55,6 +57,33 @@ STOPPED = {"at": None}  # when the player on screen last stopped
 
 
 def now_playing():
+    """What is on: the TV box's programme, else the music."""
+    music = music_playing()
+    return tv_playing(music) or music
+
+
+def tv_playing(music):
+    """The TV box's programme, unless music with a cover is playing.
+
+    TV sound through a soundbar shows up as a "playing" speaker with the programme's title and no cover, so
+    a speaker without a cover does not count as music here.
+    """
+    if not TV_PLAYER or (music.get("state") == "playing" and music.get("_art")):
+        return None
+    try:
+        s = json.load(hass("/api/states/" + TV_PLAYER))
+    except Exception:  # the box is off the network: carry on with the music
+        return None
+    if s.get("state") not in ("playing", "paused"):
+        return None
+    a = s.get("attributes", {})
+    title, app = a.get("media_title"), a.get("app_name")
+    # no duration: the page then draws no progress bar, and nothing is kept in the song cache
+    return {"state": s["state"], "starting": False, "source": "tv", "title": title or app, "artist": app if title else None,
+            "album": None, "duration": None, "position": None, "_art": None, "_entity": TV_PLAYER}
+
+
+def music_playing():
     """The first playing player, else the first paused one, else nothing.
 
     Music Assistant reports a paused speaker group as "idle" with the track still loaded. That counts as
