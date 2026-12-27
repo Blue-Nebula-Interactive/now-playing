@@ -40,25 +40,36 @@ def hass(path, timeout=5, data=None):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+IDLE_KEEP = 3600  # seconds a stopped track stays on screen as paused before the page goes idle
+
+
 def now_playing():
-    """The first playing player, else the first paused one, else nothing."""
+    """The first playing player, else the first paused one, else nothing.
+
+    Music Assistant reports a paused speaker group as "idle" with the track still loaded. That counts as
+    paused here, so the page keeps the song up and can resume it, until it has sat there for IDLE_KEEP.
+    """
     states = []
     for entity in PLAYERS:
         try:
             states.append(json.load(hass("/api/states/" + entity)))
         except Exception:  # one player offline must not blank the page
             continue
-    for wanted in ("playing", "paused"):
+    for wanted in ("playing", "paused", "idle"):
         for s in states:
             a = s.get("attributes", {})
             if s.get("state") == wanted and a.get("media_title"):
+                if wanted == "idle":
+                    stopped = datetime.fromisoformat(s["last_changed"])
+                    if (datetime.now(timezone.utc) - stopped).total_seconds() > IDLE_KEEP:
+                        continue
                 position = a.get("media_position")
                 # the TV has no internet, so its clock can't be trusted: work out elapsed here
                 if wanted == "playing" and position is not None and a.get("media_position_updated_at"):
                     since = datetime.fromisoformat(a["media_position_updated_at"])
                     position += (datetime.now(timezone.utc) - since).total_seconds()
                 return {
-                    "state": wanted,
+                    "state": "paused" if wanted == "idle" else wanted,
                     "title": a.get("media_title"),
                     "artist": a.get("media_artist"),
                     "album": a.get("media_album_name"),
@@ -405,12 +416,16 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError:
             length = 0
         cmd = self.rfile.read(min(length, 16)).decode("ascii", "replace").strip()
-        entity = now_playing().get("_entity")
+        now = now_playing()
+        entity = now.get("_entity")
         if cmd not in CONTROLS or not entity:  # unknown word, or nothing playing or paused
             self.send_error(400)
             return
+        service = CONTROLS[cmd]
+        if cmd == "toggle":  # said outright: a group that reports "idle" while paused may not answer a play/pause toggle
+            service = "media_pause" if now["state"] == "playing" else "media_play"
         try:
-            hass("/api/services/media_player/" + CONTROLS[cmd], data={"entity_id": entity}).close()
+            hass("/api/services/media_player/" + service, data={"entity_id": entity}).close()
         except Exception:
             self.send_error(502)
             return

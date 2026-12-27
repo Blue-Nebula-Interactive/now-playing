@@ -272,7 +272,7 @@
   html.mini .bird, html.mini .sw, html.mini #tiki, html.mini #tikiglow, html.mini .lights,
   html.mini #label, html.mini #album, html.mini #times { display: none !important; }
   html.mini #stage { top: 0 !important; height: 100% !important; }
-  html.mini #disc { width: 86vh; height: 86vh; margin-left: 3vh; box-shadow: 0 1.5vh 5vh rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.06); }
+  html.mini #disc { cursor: pointer; width: 86vh; height: 86vh; margin-left: 3vh; box-shadow: 0 1.5vh 5vh rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.06); }
   /* the full page's grooves are fractions of a pixel at this size */
   html.mini #grooves { background: repeating-radial-gradient(circle, #0a0a0a 0, #0a0a0a 1px, #1d1d1d 1.5px, #0a0a0a 2px); }
   html.mini #wax { box-shadow: 0 0 0 2px #080808, 0 0 0 3px rgba(255,255,255,0.07); }
@@ -564,6 +564,11 @@
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-cmd'))) b = b.parentNode;
     if (!b || b === this) return;
     fetch('/api/control', { method: 'POST', body: b.getAttribute('data-cmd') }).then(function () { setTimeout(poll, 400); });
+  };
+  // Mini view: a tap on the record tells the page that embeds this one, which can then open its music screen.
+  // Only the word is sent; where to go is the embedding page's business.
+  el('disc').onclick = function () {
+    if (mini && window.parent !== window) window.parent.postMessage({ type: 'nowplaying-open' }, '*');
   };
   var frames = 0, framesAt = Date.now();
   (function tick() { frames++; requestAnimationFrame(tick); })();

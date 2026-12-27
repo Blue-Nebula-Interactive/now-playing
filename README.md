@@ -26,7 +26,7 @@ Write-up: [Interactive Spaces: the room that plays along](https://www.bluenebula
 - **Atmospheres.** Weather between the page and the frame: `snow`, `rain`.
 - **Idle screen.** Slow drifting colour when nothing is playing.
 - **Portrait layout.** Turns itself into a stacked layout when the screen is taller than it is wide.
-- **Mini view.** `/?mini` is a small see-through version for embedding in a dashboard (an iframe card): the record, title, artist, progress bar and previous / pause / next buttons. While a mini view is open, the server also publishes the cover's accent colour, lightened to stay readable, as `sensor.now_playing_accent` in Home Assistant, for dashboards that want to match.
+- **Mini view.** `/?mini` is a small see-through version for embedding in a dashboard (an iframe card): the record, title, artist, progress bar and previous / pause / next buttons. While a mini view is open, the server also publishes the cover's accent colour, lightened to stay readable, as `sensor.now_playing_accent` in Home Assistant, for dashboards that want to match. A tap on the record posts `{type: 'nowplaying-open'}` to the embedding page (`window.parent.postMessage`), so that page can open its own music screen.
 
 ## How it works
 
