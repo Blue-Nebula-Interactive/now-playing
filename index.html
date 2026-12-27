@@ -585,8 +585,10 @@
   poll();
   // Mini view: a button sends its command to the server, which passes it to the player on screen.
   // The button spins until the player reports the result (playing with sound, or paused, for the middle
-  // button; a new title for the other two), or for 15 seconds at most. Polling runs faster meanwhile.
-  var busy = null, last = null;
+  // button; for the other two a new title, or the same song back at its start, which is what "previous"
+  // does part-way through a song), or for 15 seconds at most. Polling runs faster meanwhile.
+  // Previous and next can be pressed again while spinning, to step several songs; play/pause cannot.
+  var busy = null, last = null, fast = null;
   function settle(d) {
     last = d;
     if (busy && (busy.done(d) || Date.now() > busy.until)) { busy.btn.className = ''; busy = null; }
@@ -594,14 +596,17 @@
   el('keys').onclick = function (e) {
     var b = e.target;
     while (b && b !== this && !(b.getAttribute && b.getAttribute('data-cmd'))) b = b.parentNode;
-    if (!b || b === this || busy) return;
+    if (!b || b === this) return;
     var cmd = b.getAttribute('data-cmd'), was = last || {}, want = was.state === 'playing' ? 'paused' : 'playing';
-    busy = { btn: b, until: Date.now() + 15000,
+    if (busy && (cmd === 'toggle' || busy.cmd === 'toggle')) return;
+    if (busy) busy.btn.className = '';
+    busy = { btn: b, cmd: cmd, until: Date.now() + 15000,
       // "starting" = the player says playing but the speakers have no sound yet
-      done: cmd === 'toggle' ? function (d) { return d.state === want && !d.starting; } : function (d) { return d.title !== was.title; } };
+      done: cmd === 'toggle' ? function (d) { return d.state === want && !d.starting; }
+        : function (d) { return d.title !== was.title || (d.position < 4 && was.position > 6); } };
     b.className = 'busy';
     fetch('/api/control', { method: 'POST', body: cmd }).catch(function () {});
-    var fast = setInterval(function () { if (busy) poll(); else clearInterval(fast); }, 700);
+    if (!fast) fast = setInterval(function () { if (busy) poll(); else { clearInterval(fast); fast = null; } }, 700);
   };
   // Mini view: a tap on the record tells the page that embeds this one, which can then open its music screen.
   // Only the word is sent; where to go is the embedding page's business.
