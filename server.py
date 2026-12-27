@@ -167,7 +167,7 @@ VIEWERS = set()  # open /api/level connections; the feed only runs while there i
 LEVEL = [0.0]
 RECENT = deque(maxlen=60)  # (when, level) for the last few seconds of real audio, for the waveform
 BINS = 120
-WAVE = {"key": None, "bins": [None] * BINS, "dirty": False, "saved": 0.0}
+WAVE = {"key": None, "bins": [None] * BINS, "palette": None, "dirty": False, "saved": 0.0}
 WAVE_LOCK = threading.Lock()
 # Every song's outline is kept in a small SQLite file, so the next time the song plays the page has the
 # whole outline from the first second. Without a writable DATA_DIR nothing is kept and the page works as before.
@@ -177,21 +177,39 @@ DATA = os.environ.get("DATA_DIR", os.path.join(HERE, "data"))
 def wave_db():
     os.makedirs(DATA, exist_ok=True)
     db = sqlite3.connect(os.path.join(DATA, "waves.db"), timeout=5)
-    db.execute("CREATE TABLE IF NOT EXISTS waves (key TEXT PRIMARY KEY, bins TEXT NOT NULL, updated REAL NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS waves (key TEXT PRIMARY KEY, bins TEXT NOT NULL, updated REAL NOT NULL, palette TEXT)")
+    if "palette" not in [col[1] for col in db.execute("PRAGMA table_info(waves)")]:  # a file from before palettes were kept
+        db.execute("ALTER TABLE waves ADD COLUMN palette TEXT")
     return db
 
 
 def wave_load(key):
-    """The outline kept for a song, or an empty one."""
+    """The outline and the cover's colours kept for a song, or an empty outline and no colours."""
     try:
         with closing(wave_db()) as db:
-            row = db.execute("SELECT bins FROM waves WHERE key = ?", (key,)).fetchone()
+            row = db.execute("SELECT bins, palette FROM waves WHERE key = ?", (key,)).fetchone()
         bins = json.loads(row[0]) if row else None
         if bins and len(bins) == BINS:
-            return bins
+            return bins, row[1]
     except Exception as err:
         print("wave cache:", repr(err)[:120], flush=True)
-    return [None] * BINS
+    return [None] * BINS, None
+
+
+def keep_palette(query, art):
+    """Keep the cover's colours with the song on screen, for the /cache page.
+
+    The page works them out from the cover and sends them as up to eight hex colours ("pal=aabbcc-ddeeff").
+    They are only accepted in that exact form, and only for the cover on screen. The first set for a song stays.
+    """
+    q = urllib.parse.parse_qs(query)
+    pal = q.get("pal", [""])[0]
+    if not art or q.get("for", [""])[0] != art or not re.fullmatch(r"[0-9a-f]{6}(-[0-9a-f]{6}){0,7}", pal):
+        return
+    with WAVE_LOCK:
+        if WAVE["key"] and not WAVE["palette"]:
+            WAVE["palette"] = pal
+            WAVE["dirty"] = True
 
 
 def wave_save():
@@ -200,7 +218,8 @@ def wave_save():
         return
     try:
         with closing(wave_db()) as db, db:
-            db.execute("INSERT OR REPLACE INTO waves VALUES (?, ?, ?)", (WAVE["key"], json.dumps(WAVE["bins"]), time.time()))
+            db.execute("INSERT OR REPLACE INTO waves (key, bins, updated, palette) VALUES (?, ?, ?, ?)",
+                       (WAVE["key"], json.dumps(WAVE["bins"]), time.time(), WAVE["palette"]))
         WAVE["dirty"] = False
     except Exception as err:
         print("wave cache:", repr(err)[:120], flush=True)
@@ -212,16 +231,17 @@ def cached_songs(limit=500):
     try:
         with closing(wave_db()) as db:
             total = db.execute("SELECT COUNT(*) FROM waves").fetchone()[0]
-            rows = db.execute("SELECT key, bins, updated FROM waves ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
+            rows = db.execute("SELECT key, bins, updated, palette FROM waves ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
     except Exception as err:
         print("wave cache:", repr(err)[:120], flush=True)
         return {"total": 0, "songs": []}
     songs = []
-    for key, bins, updated in rows:
+    for key, bins, updated, palette in rows:
         title, artist, seconds = json.loads(key)
         bins = json.loads(bins)
         songs.append({"title": title or "", "artist": artist or "", "length": "%d:%02d" % divmod(int(seconds), 60),
                       "heard": round(100 * sum(1 for b in bins if b) / len(bins)), "bins": bins,
+                      "palette": ["#" + c for c in palette.split("-")] if palette else [],
                       "played": datetime.fromtimestamp(updated, LOCAL).strftime("%b %-d, %-I:%M %p")})
     return {"total": total, "songs": songs}
 
@@ -238,7 +258,8 @@ def waveform(now):
         key = json.dumps([now.get("title"), now.get("artist"), round(now["duration"])])
         if key != WAVE["key"]:
             wave_save()
-            WAVE.update(key=key, bins=wave_load(key), dirty=False, saved=time.monotonic())
+            bins, palette = wave_load(key)
+            WAVE.update(key=key, bins=bins, palette=palette, dirty=False, saved=time.monotonic())
         fresh = [level for when, level in list(RECENT) if time.monotonic() - when < 2.5]
         if fresh and now["state"] == "playing" and now.get("position") is not None:
             slot = min(BINS - 1, int(now["position"] / now["duration"] * BINS))
@@ -439,6 +460,7 @@ class Handler(SimpleHTTPRequestHandler):
             data = public(now_playing())
             share_accent(self.path.partition("?")[2], data.get("art"))
             data["wave"] = waveform(data)
+            keep_palette(self.path.partition("?")[2], data.get("art"))
             data["frame"] = frame()
             data["atmosphere"] = atmosphere()
             # the page reloads itself when index.html changes

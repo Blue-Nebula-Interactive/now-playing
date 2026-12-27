@@ -348,7 +348,7 @@
 <div id="tiki"></div><div id="tikiglow"></div><div class="lights" id="lights0"></div><div class="lights" id="lights1"></div><div class="lights" id="lights2"></div><div class="lights" id="lights3"></div>
 <script>
   var version = null, art = null, front = 'bgA', accentRGB = '255,255,255', waveCols = [];
-  var mini = /[?&]mini\b/.test(location.search), accentFor = '';
+  var mini = /[?&]mini\b/.test(location.search), accentFor = '', palHex = '';
   if (mini) document.documentElement.className = 'mini';
   function el(id) { return document.getElementById(id); }
   // rewriting unchanged text still makes the TV redo layout, so skip it
@@ -401,6 +401,8 @@
   // The "swatches" frame: those colours as blocks running clockwise round the screen edge.
   // The same colours also fill the status strip's Palette cell as paint chips.
   function swatches(cols) {
+    // the same colours as hex, sent to the server with each poll so it can keep them with the song
+    palHex = cols.map(function (c) { return c.map(function (v) { return (v < 16 ? '0' : '') + v.toString(16); }).join(''); }).join('-');
     var chips = '';
     for (var k = 0; k < cols.length; k++) chips += '<i style="background-color:rgb(' + cols[k].join(',') + ')"></i>';
     el('chips').innerHTML = chips;
@@ -565,7 +567,7 @@
     // fps (to the nearest 5) lets the server log how smoothly this screen is really drawing
     var t = Date.now(), fps = Math.round(frames * 1000 / (t - framesAt) / 5) * 5; frames = 0; framesAt = t;
     fetch('/api/now?fs=' + (isFull() ? 1 : 0) + '&fps=' + fps + '&look=' + encodeURIComponent(document.body.className)
-      + (mini ? '&accent=' + legible(accentRGB) + '&for=' + encodeURIComponent(accentFor) : '')).then(function (r) { return r.json(); }).then(function (d) {
+      + '&for=' + encodeURIComponent(accentFor) + '&pal=' + palHex + (mini ? '&accent=' + legible(accentRGB) : '')).then(function (r) { return r.json(); }).then(function (d) {
       if (version !== null && d.v !== version) { location.reload(); return; }
       version = d.v;
       var frame = (d.frame ? 'frame-' + d.frame : '') + (d.atmosphere ? ' atmo-' + d.atmosphere : '');

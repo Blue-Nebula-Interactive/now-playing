@@ -8,3 +8,4 @@ __pycache__/
 lights-preview.png
 lights-zoom.png
 data/
+compose.override.yaml
