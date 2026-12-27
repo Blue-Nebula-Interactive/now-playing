@@ -477,9 +477,10 @@
     img.src = url;
   }
 
-  // Progress as a waveform: one bar per slice of the song. Played slices show how loud they were
+  // Progress as a waveform: one bar per slice of the song, as tall as that slice is loud. Played slices are
   // in the cover's palette, blended left to right (the single accent colour when the cover gives fewer
-  // than two usable colours); slices with no audio data, and everything still to come, are short stubs.
+  // than two usable colours); slices still to come are dim. The server remembers each song's outline, so a
+  // song heard before shows all of it from the start; a slice never heard is a short stub.
   function drawWave(wave, frac) {
     var c = el('bar'), w = c.offsetWidth, h = c.offsetHeight, n = wave.length || 120;
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
@@ -491,7 +492,7 @@
       for (var g = 0; g < waveCols.length; g++) paint.addColorStop(g / (waveCols.length - 1), 'rgb(' + waveCols[g].join(',') + ')');
     }
     for (var i = 0; i < n; i++) {
-      var played = i <= at, bar = Math.max(h * 0.07, played && wave[i] ? wave[i] * h : 0);
+      var played = i <= at, bar = Math.max(h * 0.07, wave[i] ? wave[i] * h : 0);
       x.globalAlpha = played && !wave[i] ? 0.55 : 1;
       x.fillStyle = played ? paint : 'rgba(255,255,255,0.28)';
       x.fillRect(Math.round(i * step), Math.round((h - bar) / 2), Math.max(1, Math.round(step * 0.6)), Math.round(bar));

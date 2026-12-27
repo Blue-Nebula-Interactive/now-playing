@@ -9,12 +9,14 @@ import json
 import math
 import os
 import re
+import sqlite3
 import struct
 import threading
 import time
 import urllib.parse
 import urllib.request
 from collections import deque
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -165,25 +167,69 @@ VIEWERS = set()  # open /api/level connections; the feed only runs while there i
 LEVEL = [0.0]
 RECENT = deque(maxlen=60)  # (when, level) for the last few seconds of real audio, for the waveform
 BINS = 120
-WAVE = {"key": None, "bins": [None] * BINS}
+WAVE = {"key": None, "bins": [None] * BINS, "dirty": False, "saved": 0.0}
+WAVE_LOCK = threading.Lock()
+# Every song's outline is kept in a small SQLite file, so the next time the song plays the page has the
+# whole outline from the first second. Without a writable DATA_DIR nothing is kept and the page works as before.
+DATA = os.environ.get("DATA_DIR", os.path.join(HERE, "data"))
+
+
+def wave_db():
+    os.makedirs(DATA, exist_ok=True)
+    db = sqlite3.connect(os.path.join(DATA, "waves.db"), timeout=5)
+    db.execute("CREATE TABLE IF NOT EXISTS waves (key TEXT PRIMARY KEY, bins TEXT NOT NULL, updated REAL NOT NULL)")
+    return db
+
+
+def wave_load(key):
+    """The outline kept for a song, or an empty one."""
+    try:
+        with closing(wave_db()) as db:
+            row = db.execute("SELECT bins FROM waves WHERE key = ?", (key,)).fetchone()
+        bins = json.loads(row[0]) if row else None
+        if bins and len(bins) == BINS:
+            return bins
+    except Exception as err:
+        print("wave cache:", repr(err)[:120], flush=True)
+    return [None] * BINS
+
+
+def wave_save():
+    """Keep the current song's outline, if it gained anything since the last save."""
+    if not WAVE["dirty"]:
+        return
+    try:
+        with closing(wave_db()) as db, db:
+            db.execute("INSERT OR REPLACE INTO waves VALUES (?, ?, ?)", (WAVE["key"], json.dumps(WAVE["bins"]), time.time()))
+        WAVE["dirty"] = False
+    except Exception as err:
+        print("wave cache:", repr(err)[:120], flush=True)
 
 
 def waveform(now):
-    """The current track's loudness so far, as BINS slots; None where the feed had no audio.
+    """The current track's loudness outline, as BINS slots; None where no audio has ever been heard.
 
-    Built up while the song plays, so it only covers what has been heard since the page's server started watching.
+    It starts from what was kept the last times the song played and gains the slots heard this time.
+    A song is known by its title, artist and length, so two recordings that share all three share an outline.
     """
-    if now.get("state") != "playing" or not now.get("duration") or now.get("position") is None:
-        return WAVE["bins"] if now.get("state") == "paused" else None
-    key = (now.get("title"), now.get("duration"))
-    if key != WAVE["key"]:
-        WAVE.update(key=key, bins=[None] * BINS)
-    fresh = [level for when, level in list(RECENT) if time.monotonic() - when < 2.5]
-    if fresh:
-        slot = min(BINS - 1, int(now["position"] / now["duration"] * BINS))
-        level = round(sum(fresh) / len(fresh), 2)
-        WAVE["bins"][slot] = max(WAVE["bins"][slot] or 0, level)
-    return WAVE["bins"]
+    if now.get("state") not in ("playing", "paused") or not now.get("duration"):
+        return None
+    with WAVE_LOCK:
+        key = json.dumps([now.get("title"), now.get("artist"), round(now["duration"])])
+        if key != WAVE["key"]:
+            wave_save()
+            WAVE.update(key=key, bins=wave_load(key), dirty=False, saved=time.monotonic())
+        fresh = [level for when, level in list(RECENT) if time.monotonic() - when < 2.5]
+        if fresh and now["state"] == "playing" and now.get("position") is not None:
+            slot = min(BINS - 1, int(now["position"] / now["duration"] * BINS))
+            level = round(sum(fresh) / len(fresh), 2)
+            if level > (WAVE["bins"][slot] or 0):
+                WAVE["bins"][slot] = level
+                WAVE["dirty"] = True
+        if time.monotonic() - WAVE["saved"] > 30:  # also during the song, so a restart loses little
+            wave_save()
+            WAVE["saved"] = time.monotonic()
+        return list(WAVE["bins"])
 SQUARES = [(i - 128) ** 2 for i in range(256)]
 
 

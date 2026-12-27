@@ -10,6 +10,7 @@ services:
     command: python server.py
     volumes:
       - ./:/app:ro   # edits to index.html are live; the page reloads itself
+      - ./data:/app/data   # the remembered song outlines (waves.db)
     env_file: .env
     environment:
       PYTHONUNBUFFERED: "1"
