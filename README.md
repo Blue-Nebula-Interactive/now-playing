@@ -42,6 +42,7 @@ Two files do the work.
 | `/api/now` | song, position, waveform, frame, atmosphere and the status strip, as JSON. `starting` is true for the first seconds of playback, before synced speakers make sound (`START_LEAD_COLD`, `START_LEAD_WARM`) |
 | `/api/level` | the VU level, 0 to 1, as server-sent events |
 | `/art` | the current cover, relayed from Home Assistant |
+| `/cache` | a page listing the remembered songs with their waveforms (data from `/api/cache`) |
 | `/static/<file>` | images, fonts and icons |
 | `POST /api/control` | body `prev`, `toggle` or `next`: sent to the player on screen. No login, so keep the port on your own network |
 

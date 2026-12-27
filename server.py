@@ -206,6 +206,26 @@ def wave_save():
         print("wave cache:", repr(err)[:120], flush=True)
 
 
+def cached_songs(limit=500):
+    """The remembered songs, most recently played first, for the /cache page."""
+    # shortcut: the newest `limit` songs only, no paging or search; add those when the list outgrows one page
+    try:
+        with closing(wave_db()) as db:
+            total = db.execute("SELECT COUNT(*) FROM waves").fetchone()[0]
+            rows = db.execute("SELECT key, bins, updated FROM waves ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
+    except Exception as err:
+        print("wave cache:", repr(err)[:120], flush=True)
+        return {"total": 0, "songs": []}
+    songs = []
+    for key, bins, updated in rows:
+        title, artist, seconds = json.loads(key)
+        bins = json.loads(bins)
+        songs.append({"title": title or "", "artist": artist or "", "length": "%d:%02d" % divmod(int(seconds), 60),
+                      "heard": round(100 * sum(1 for b in bins if b) / len(bins)), "bins": bins,
+                      "played": datetime.fromtimestamp(updated, LOCAL).strftime("%b %-d, %-I:%M %p")})
+    return {"total": total, "songs": songs}
+
+
 def waveform(now):
     """The current track's loudness outline, as BINS slots; None where no audio has ever been heard.
 
@@ -462,6 +482,11 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_bytes(r.read(), r.headers.get("Content-Type", "image/jpeg"))
             except Exception:
                 self.send_error(502)
+        elif path == "/api/cache":
+            self.send_bytes(json.dumps(cached_songs()).encode(), "application/json")
+        elif path == "/cache":
+            with open(os.path.join(HERE, "cache.html"), "rb") as f:
+                self.send_bytes(f.read(), "text/html; charset=utf-8")
         elif path in ("/", "/index.html"):
             with open(INDEX, "rb") as f:
                 self.send_bytes(f.read(), "text/html; charset=utf-8")

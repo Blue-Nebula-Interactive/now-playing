@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Song cache</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* The remembered songs, newest first. Same two typefaces as the now-playing page. */
+  @font-face { font-family: Mono; font-weight: 400; src: url(/static/mono-400.woff2) format("woff2"); }
+  @font-face { font-family: Mono; font-weight: 600; src: url(/static/mono-600.woff2) format("woff2"); }
+  html, body { margin: 0; background: #0b0b0c; color: #fff; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { margin: 0; font: 600 34px/1.1 Mono, monospace; letter-spacing: -0.04em; }
+  #sum { margin: 10px 0 28px; font: 400 12px/1.4 Mono, monospace; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.6; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; padding: 0 16px 10px 0; font: 400 10px/1 Mono, monospace; letter-spacing: 0.22em; text-transform: uppercase; opacity: 0.5;
+    border-bottom: 1px solid rgba(255,255,255,0.28); }
+  td { padding: 12px 16px 12px 0; border-bottom: 1px solid rgba(255,255,255,0.1); vertical-align: middle; }
+  td.t { font-weight: 700; font-size: 16px; }
+  td.a { opacity: 0.8; }
+  td.n { font: 400 13px/1 Mono, monospace; opacity: 0.8; white-space: nowrap; }
+  canvas { display: block; width: 240px; height: 30px; }
+  th:last-child, td:last-child { padding-right: 0; }
+  #none { padding: 40px 0; opacity: 0.6; }
+  @media (max-width: 760px) { .wide { display: none; } canvas { width: 120px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Song cache</h1>
+  <div id="sum"></div>
+  <table>
+    <thead><tr><th>Waveform</th><th>Title</th><th>Artist</th><th class="wide">Length</th><th>Heard</th><th class="wide">Last played</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="none" hidden>Nothing remembered yet. Play a song.</div>
+</main>
+<script>
+  // One bar per slot of the song: as tall as that slot is loud, a stub where it has never been heard.
+  function draw(canvas, bins) {
+    var r = window.devicePixelRatio || 1, w = canvas.offsetWidth * r, h = canvas.offsetHeight * r, x = canvas.getContext('2d'), step = w / bins.length;
+    canvas.width = w; canvas.height = h;
+    for (var i = 0; i < bins.length; i++) {
+      var bar = Math.max(h * 0.07, bins[i] ? bins[i] * h : 0);
+      x.fillStyle = bins[i] ? '#fff' : 'rgba(255,255,255,0.28)';
+      x.fillRect(Math.round(i * step), Math.round((h - bar) / 2), Math.max(1, Math.round(step * 0.6)), Math.round(bar));
+    }
+  }
+  function cell(row, cls, value) { var td = row.insertCell(); td.className = cls; td.textContent = value; return td; }
+  function load() {
+    fetch('/api/cache').then(function (r) { return r.json(); }).then(function (d) {
+      var rows = document.getElementById('rows');
+      rows.innerHTML = '';
+      document.getElementById('none').hidden = d.songs.length > 0;
+      document.getElementById('sum').textContent = d.total + (d.total === 1 ? ' song' : ' songs') + ' remembered' + (d.total > d.songs.length ? ', newest ' + d.songs.length + ' shown' : '');
+      d.songs.forEach(function (s) {
+        var row = rows.insertRow(), canvas = document.createElement('canvas');
+        row.insertCell().appendChild(canvas);
+        cell(row, 't', s.title); cell(row, 'a', s.artist); cell(row, 'n wide', s.length); cell(row, 'n', s.heard + '%'); cell(row, 'n wide', s.played);
+        draw(canvas, s.bins);
+      });
+    });
+  }
+  load();
+  setInterval(load, 30000);
+</script>
+</body>
+</html>
