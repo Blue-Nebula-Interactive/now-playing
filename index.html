@@ -262,6 +262,12 @@
     #bird4 { left: -8vh; bottom: -8vh; }
   }
 
+  /* Tablets and phones (anything up to a large tablet on its side): the blurred cover behind the page stays still.
+     The slow turn is for the TV; on a small screen held close it is not needed. */
+  @media (max-width: 1366px) {
+    #spin { -webkit-animation: none; animation: none; }
+  }
+
   /* ---- MINI view (/?mini, for embedding in a dashboard): the record, title, artist, the progress bar and
      transport buttons on a see-through background. Nothing else. The class sits on <html>, because the
      body's classes belong to the frame and atmosphere. Sizes are in vh: the embed is short and wide. */
