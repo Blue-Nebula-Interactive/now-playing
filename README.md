@@ -129,6 +129,10 @@ The scripts need Pillow.
 | `make_atmosphere.py` | snow, rain and the frost frame |
 | `make_birds.py` | the parrots, from the photos in `src/` |
 
+## Releases
+
+Versions follow [semantic versioning](https://semver.org), cut by [release-please](https://github.com/googleapis/release-please) from [conventional commit](https://www.conventionalcommits.org) prefixes: `feat:` bumps the minor version, `fix:` or `perf:` the patch, `feat!:` the major. Other prefixes (`docs:`, `chore:`, `ci:`) and unprefixed commits release nothing. Each push to `main` updates a release pull request; merging it tags the version, writes `CHANGELOG.md` and publishes a GitHub Release.
+
 ## Known limits
 
 - The needle and waveform are flat for about the first 25 seconds of each song. Music Assistant sends no audio frames for that long after a track change.
