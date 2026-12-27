@@ -1,7 +1,7 @@
 """Builds the Christmas light string for the now-playing page: a wire round the screen edge with
 coloured bulbs hanging inward. Writes lights-base.png (wire, sockets, unlit bulbs) and
 lights-1..3.png (the lit bulbs and their glow, in three groups that twinkle separately)."""
-import math, os, random, sys
+import os, random, sys
 from PIL import Image, ImageDraw, ImageFilter
 random.seed(12)
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "")

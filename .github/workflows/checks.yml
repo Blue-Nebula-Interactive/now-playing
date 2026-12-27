@@ -1,0 +1,44 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Releases are cut from commit prefixes; an unprefixed commit releases nothing, silently.
+      - name: Commit message has a conventional prefix
+        if: github.event_name == 'push'
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          echo "$MSG" | head -1 | grep -E '^((feat|fix|perf|docs|chore|ci|refactor|style|test|build|revert)(\([^)]+\))?!?: |Merge )'
+
+      - name: Lint Python
+        run: pipx run ruff check .
+
+      # The pages keep their JavaScript inline, so pull it out to check it parses.
+      - name: Page scripts parse
+        run: |
+          for f in index.html cache.html; do
+            awk '/<script/{f=1;next}/<\/script>/{f=0}f' "$f" > "$RUNNER_TEMP/$f.js"
+            test -s "$RUNNER_TEMP/$f.js"
+            node --check "$RUNNER_TEMP/$f.js"
+          done
+
+      # The README's own setup steps: the image builds, the server starts and serves both pages.
+      - name: Container builds and serves the pages
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 -o /dev/null http://localhost:8790/
+          curl -fsS -o /dev/null http://localhost:8790/cache
+          docker compose logs

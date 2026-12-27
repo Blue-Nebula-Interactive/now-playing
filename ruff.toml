@@ -1,0 +1,3 @@
+# Bug-catching rules only (syntax errors, undefined names, unused imports); no style rules.
+[lint]
+select = ["E9", "F"]
