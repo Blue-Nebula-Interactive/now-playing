@@ -63,12 +63,12 @@ def now_playing():
 
 
 def tv_playing(music):
-    """The TV box's programme, unless music with a cover is playing.
+    """The TV box's programme, unless real music is playing.
 
-    TV sound through a soundbar shows up as a "playing" speaker with the programme's title and no cover, so
-    a speaker without a cover does not count as music here.
+    TV sound through a soundbar shows up as a "playing" speaker carrying the programme's title (and sometimes
+    its poster), so a speaker with no cover, or with the same title as the box, is the TV and not music.
     """
-    if not TV_PLAYER or (music.get("state") == "playing" and music.get("_art")):
+    if not TV_PLAYER:
         return None
     try:
         s = json.load(hass("/api/states/" + TV_PLAYER))
@@ -78,9 +78,14 @@ def tv_playing(music):
         return None
     a = s.get("attributes", {})
     title, app = a.get("media_title"), a.get("app_name")
+    echo = bool(title) and music.get("title") == title
+    if music.get("state") == "playing" and music.get("_art") and not echo:
+        return None
     # no duration: the page then draws no progress bar, and nothing is kept in the song cache
     return {"state": s["state"], "starting": False, "source": "tv", "title": title or app, "artist": app if title else None,
-            "album": None, "duration": None, "position": None, "_art": None, "_entity": TV_PLAYER}
+            "album": None, "duration": None, "position": None,
+            # the programme's poster, when the app gives one; the page shows it in place of the logo
+            "_art": a.get("entity_picture") or (music.get("_art") if echo else None), "_entity": TV_PLAYER}
 
 
 def music_playing():
