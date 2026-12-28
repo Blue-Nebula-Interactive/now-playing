@@ -53,6 +53,8 @@
   #disc.tv, html.mini #disc.tv { background: none; box-shadow: none; }
   #disc.tv div { display: none; }
   #disc.tv #tvlogo { display: block; }
+  /* with a poster from the app: the poster, flat and whole, where the logo would be */
+  #disc.poster #tvlogo { left: 0; top: 0; width: 100%; height: 100%; opacity: 1; }
   #hole { left: 50%; top: 50%; width: 1.5vh; height: 1.5vh; margin: -0.75vh 0 0 -0.75vh; background: #000;
     box-shadow: 0 0 0 0.12vh rgba(255,255,255,0.25); }
   #text { flex: 1; min-width: 0; margin: 0 7vw 0 5vw; }
@@ -559,7 +561,10 @@
     if (!playing) { el('bgA').className = el('bgB').className = 'bg'; art = null; setAccent(null); swatches([]); return; }
     var tv = d.source === 'tv';
     text('label', d.state === 'paused' ? 'Paused' : tv ? 'Now watching' : 'Now playing');
-    el('disc').className = (tv ? 'tv ' : '') + (d.state === 'paused' ? 'paused' : '');  // the record stops when the music does
+    el('disc').className = (tv ? 'tv ' : '') + (tv && d.art ? 'poster ' : '') + (d.state === 'paused' ? 'paused' : '');  // the record stops when the music does
+    var poster = tv && d.art ? 'url(' + d.art + ')' : '';  // empty falls back to the logo in the stylesheet
+    // set only on change, so the picture is not reloaded every poll
+    if ((el('tvlogo').getAttribute('data-p') || '') !== poster) { el('tvlogo').style.backgroundImage = poster; el('tvlogo').setAttribute('data-p', poster); }
     var pp = d.state === 'paused' ? 'M8,5.14V19.14L19,12.14L8,5.14Z' : 'M14,19H18V5H14M6,19H10V5H6V19Z';
     if (el('pp').getAttribute('d') !== pp) el('pp').setAttribute('d', pp);
     text('title', d.title || '');
