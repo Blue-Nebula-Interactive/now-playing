@@ -41,4 +41,5 @@ jobs:
           docker compose up -d --build
           curl -fsS --retry 10 --retry-all-errors --retry-delay 2 -o /dev/null http://localhost:8790/
           curl -fsS -o /dev/null http://localhost:8790/cache
+          docker compose exec -T nowplaying python -m unittest
           docker compose logs

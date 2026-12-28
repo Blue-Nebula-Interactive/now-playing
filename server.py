@@ -259,16 +259,21 @@ def wave_save():
         print("wave cache:", repr(err)[:120], flush=True)
 
 
-def cached_songs(limit=500):
-    """The remembered songs, most recently played first, for the /cache page."""
-    # shortcut: the newest `limit` songs only, no paging or search; add those when the list outgrows one page
+PAGE_SIZE = 25
+
+
+def cached_songs(page=1):
+    """One page of the remembered songs, most recently played first, for the /cache page."""
     try:
         with closing(wave_db()) as db:
             total = db.execute("SELECT COUNT(*) FROM waves").fetchone()[0]
-            rows = db.execute("SELECT key, bins, updated, palette FROM waves ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
+            pages = max(1, math.ceil(total / PAGE_SIZE))
+            page = min(max(page, 1), pages)
+            rows = db.execute("SELECT key, bins, updated, palette FROM waves ORDER BY updated DESC LIMIT ? OFFSET ?",
+                              (PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
     except Exception as err:
         print("wave cache:", repr(err)[:120], flush=True)
-        return {"total": 0, "songs": []}
+        return {"total": 0, "page": 1, "pages": 1, "songs": []}
     songs = []
     for key, bins, updated, palette in rows:
         title, artist, seconds = json.loads(key)
@@ -277,7 +282,7 @@ def cached_songs(limit=500):
                       "heard": round(100 * sum(1 for b in bins if b) / len(bins)), "bins": bins,
                       "palette": ["#" + c for c in palette.split("-")] if palette else [],
                       "played": datetime.fromtimestamp(updated, LOCAL).strftime("%b %-d, %-I:%M %p")})
-    return {"total": total, "songs": songs}
+    return {"total": total, "page": page, "pages": pages, "songs": songs}
 
 
 def waveform(now):
@@ -539,7 +544,11 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 self.send_error(502)
         elif path == "/api/cache":
-            self.send_bytes(json.dumps(cached_songs()).encode(), "application/json")
+            try:
+                page = int(urllib.parse.parse_qs(self.path.partition("?")[2]).get("page", ["1"])[0])
+            except ValueError:
+                page = 1
+            self.send_bytes(json.dumps(cached_songs(page)).encode(), "application/json")
         elif path == "/cache":
             with open(os.path.join(HERE, "cache.html"), "rb") as f:
                 self.send_bytes(f.read(), "text/html; charset=utf-8")

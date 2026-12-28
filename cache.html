@@ -24,6 +24,9 @@
   td.p { white-space: nowrap; }
   td.p i { display: inline-block; width: 7px; height: 24px; margin-right: 2px; vertical-align: middle; }
   th:last-child, td:last-child { padding-right: 0; }
+  nav { display: flex; padding-top: 16px; font: 400 13px/1 Mono, monospace; }
+  nav a { padding: 12px 0; color: #fff; }
+  #older { margin-left: auto; }
   #none { padding: 40px 0; opacity: 0.6; }
   @media (max-width: 760px) { .wide { display: none; } canvas { width: 120px; } }
 </style>
@@ -36,6 +39,7 @@
     <thead><tr><th>Waveform</th><th class="wide">Palette</th><th>Title</th><th>Artist</th><th class="wide">Length</th><th>Heard</th><th class="wide">Last played</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
+  <nav aria-label="Pages"><a id="newer" hidden>Newer</a><a id="older" hidden>Older</a></nav>
   <div id="none" hidden>Nothing remembered yet. Play a song.</div>
 </main>
 <script>
@@ -58,12 +62,15 @@
     }
   }
   function cell(row, cls, value) { var td = row.insertCell(); td.className = cls; td.textContent = value; return td; }
+  function link(id, page, show) { var a = document.getElementById(id); a.href = '?page=' + page; a.hidden = !show; }
   function load() {
-    fetch('/api/cache').then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/api/cache' + location.search).then(function (r) { return r.json(); }).then(function (d) {
       var rows = document.getElementById('rows');
       rows.innerHTML = '';
       document.getElementById('none').hidden = d.songs.length > 0;
-      document.getElementById('sum').textContent = d.total + (d.total === 1 ? ' song' : ' songs') + ' remembered' + (d.total > d.songs.length ? ', newest ' + d.songs.length + ' shown' : '');
+      document.getElementById('sum').textContent = d.total + (d.total === 1 ? ' song' : ' songs') + ' remembered' + (d.pages > 1 ? ', page ' + d.page + ' of ' + d.pages : '');
+      link('newer', d.page - 1, d.page > 1);
+      link('older', d.page + 1, d.page < d.pages);
       d.songs.forEach(function (s) {
         var row = rows.insertRow(), canvas = document.createElement('canvas');
         row.insertCell().appendChild(canvas);
